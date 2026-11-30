@@ -167,9 +167,9 @@ localparam CONF_STR = {
 	"MACSE30;;",
 `endif
 	"-;",
-	"S0,DSKIMG,Mount Internal Floppy;",
+	"S0,DSKIM*DC*MO*,Mount Internal Floppy;",
 `ifdef SE30_EXT_DRIVE
-	"S1,DSKIMG,Mount External Floppy;",
+	"S1,DSKIM*DC*MO*,Mount External Floppy;",
 `endif
 	"-;",
 	"SC2,IMGVHD,Mount SCSI-0;",
@@ -484,7 +484,7 @@ end
 
 ///////////////////////   THE FLOPPY   ///////////////////////////
 // The internal drive's disk (plan 5.12.5, 5.12.5b): the loader streams the
-// mounted image into SDRAM at word $800000 and says when a whole GCR disk
+// mounted image into SDRAM at word $800000 and says when a whole disk
 // is in; the encoder lays the head's cylinder out as the ROM's formatter
 // would, a bit a cell, into the track buffers the drive plays; the two
 // share the SDRAM's disk port.  They run on the PLL's lock, not the
@@ -494,6 +494,8 @@ wire        flp_reset_n = lock_s[1];
 wire        disk_in, img_ds, img_800k, img_tags, img_mfm, img_hd, flp_readonly, flp_loading, disk_eject;
 wire  [6:0] disk_cyl, trk_cyl;
 wire        trk_valid, trk_side, trk_bit;
+wire [22:0] moof_bytes, moof_period;
+wire [17:0] moof_cells;
 wire [17:0] trk_addr;
 wire        ld_req, ld_ack, en_req, en_ack;
 wire [23:0] ld_addr, en_addr;
@@ -516,16 +518,23 @@ wire        enc_hold, enc_idle, dec_bit, ds_eff, flp_dc42;
 wire [18:0] dec_addr;
 wire  [5:0] hdr_addr;
 wire [15:0] hdr_data;
-wire [12:0] flp_blks;
+wire [13:0] flp_blks;
+wire        sector_req, moof_req, moof_commit;
+wire [23:0] sector_addr, moof_addr;
+wire [15:0] sector_data, moof_data;
+wire [12:0] moof_lba;
 wire        de_req, de_ack, wr_req, wr_ack, cm_done, cm_ready;
 wire [23:0] de_addr, wr_addr;
 wire [15:0] de_wdata, wr_rdata;
 wire [11:0] cm_blk;
 wire [31:0] de_dbg, wr_dbg;
-// the external drive's (plan 5.14): its image at word $900000
+// The external drive uses words $D00000-$EFFFFF, above the ROM at $C00000.
+localparam [23:0] EXT_FLOPPY_BASE = 24'hD00000;
 wire        disk2_in, img2_ds, img2_800k, img2_tags, img2_mfm, img2_hd, flp2_readonly, flp2_loading, disk2_eject;
 wire  [6:0] disk2_cyl, trk2_cyl;
 wire        trk2_valid, trk2_side, trk2_bit;
+wire [22:0] moof2_bytes, moof2_period;
+wire [17:0] moof2_cells;
 wire [17:0] trk2_addr;
 wire        ld2_req, ld2_ack, en2_req, en2_ack;
 wire [23:0] ld2_addr, en2_addr;
@@ -541,7 +550,11 @@ wire        enc2_hold, enc2_idle, dec2_bit, ds2_eff, flp2_dc42, cm2_done, cm2_re
 wire [18:0] dec2_addr;
 wire  [5:0] hdr2_addr;
 wire [15:0] hdr2_data;
-wire [12:0] flp2_blks;
+wire [13:0] flp2_blks;
+wire        sector2_req, moof2_req, moof2_commit;
+wire [23:0] sector2_addr, moof2_addr;
+wire [15:0] sector2_data, moof2_data;
+wire [12:0] moof2_lba;
 wire [11:0] cm2_blk;
 
 // SE30_NO_FLOPPY (a debug build's room, Daniel 2026-10-19: "I suggest
@@ -562,7 +575,7 @@ assign flp_readonly = 1'b0;
 assign flp_loading  = 1'b0;
 assign hdr_data     = 16'd0;
 assign flp_dc42     = 1'b0;
-assign flp_blks     = 13'd0;
+assign flp_blks     = 14'd0;
 assign ld_req       = 1'b0;
 assign ld_addr      = 24'd0;
 assign ld_wdata     = 16'd0;
@@ -570,6 +583,9 @@ assign ld_dbg       = 16'd0;
 assign trk_cyl      = 7'd0;
 assign trk_valid    = 1'b0;
 assign trk_bit      = 1'b0;
+assign moof_bytes   = 23'd0;
+assign moof_period  = 23'd0;
+assign moof_cells   = 18'd0;
 assign dec_bit      = 1'b0;
 assign enc_idle     = 1'b1;
 assign en_req       = 1'b0;
@@ -603,6 +619,7 @@ se30_flp_loader flp_loader
 	.eject(disk_eject), .mac_reset_n(machine_reset_n),
 	.disk_in(disk_in), .img_ds(img_ds), .img_800k(img_800k), .img_tags(img_tags),
 	.img_mfm(img_mfm), .img_hd(img_hd),
+	.moof_bytes(moof_bytes), .moof_period(moof_period),
 	.readonly(flp_readonly), .loading(flp_loading),
 	.hdr_addr(hdr_addr), .hdr_data(hdr_data), .is_dc42(flp_dc42), .file_blks(flp_blks),
 	.dbg(ld_dbg)
@@ -615,6 +632,10 @@ se30_flp_encoder flp_encoder
 	.img_mfm(img_mfm), .img_hd(img_hd),
 	.cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid),
 	.trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
+	.moof_bytes(moof_bytes), .moof_cells(moof_cells),
+	.arc_done(arc_done), .moof_cancel(img_mounted[0] || flp_loading || disk_wprot),
+	.moof_wr_req(moof_req), .moof_wr_addr(moof_addr), .moof_wr_data(moof_data), .moof_wr_ack(de_ack),
+	.moof_commit(moof_commit), .moof_lba(moof_lba), .moof_ready(cm_ready),
 	.trk_we(trk_we), .trk_wbit(trk_wbit), .hold(enc_hold), .dec_addr(dec_addr), .dec_bit(dec_bit), .enc_idle(enc_idle),
 	.mem_req(en_req), .mem_addr(en_addr), .mem_rdata(en_rdata), .mem_ack(en_ack),
 	.dbg(en_dbg)
@@ -626,20 +647,25 @@ se30_flp_decoder flp_decoder
 	.clk(clk_sys), .reset_n(flp_reset_n),
 	.disk_in(disk_in), .loading(flp_loading), .write_ok(!disk_wprot),
 	.img_ds(img_ds), .img_800k(img_800k), .img_tags(img_tags), .img_mfm(img_mfm), .img_hd(img_hd), .ds_eff(ds_eff),
-	.arc_done(arc_done), .arc_side(arc_side), .arc_start(arc_start), .arc_end(arc_end),
+	.arc_done(arc_done && moof_bytes == 0), .arc_side(arc_side), .arc_start(arc_start), .arc_end(arc_end),
 	.arc_whole(arc_whole), .trk_cells(trk_cells), .cyl(disk_cyl),
 	.dec_addr(dec_addr), .dec_bit(dec_bit), .enc_idle(enc_idle), .hold(enc_hold),
-	.mem_req(de_req), .mem_addr(de_addr), .mem_wdata(de_wdata), .mem_ack(de_ack),
+	.mem_req(sector_req), .mem_addr(sector_addr), .mem_wdata(sector_data), .mem_ack(de_ack),
 	.cm_done(cm_done), .cm_blk(cm_blk), .cm_ready(cm_ready),
 	.dbg(de_dbg)
 );
+
+assign de_req = moof_req || sector_req;
+assign de_addr = moof_req ? moof_addr : sector_addr;
+assign de_wdata = moof_req ? moof_data : sector_data;
 
 se30_flp_sdwriter flp_sdwriter
 (
 	.clk(clk_sys), .reset_n(flp_reset_n),
 	.img_mounted(img_mounted[0]), .loading(flp_loading), .write_ok(!disk_wprot),
 	.dc42(flp_dc42), .img_tags(img_tags), .img_800k(img_800k), .file_blks(flp_blks),
-	.cm_done(cm_done), .cm_blk(cm_blk), .cm_ready(cm_ready),
+	.moof(moof_bytes != 0),
+	.cm_done(moof_commit || cm_done), .cm_blk(moof_commit ? moof_lba : {1'b0, cm_blk}), .cm_ready(cm_ready),
 	.flush_req(disk_eject),
 	.hdr_addr(hdr_addr), .hdr_data(hdr_data),
 	.mem_req(wr_req), .mem_addr(wr_addr), .mem_rdata(wr_rdata), .mem_ack(wr_ack),
@@ -650,7 +676,7 @@ se30_flp_sdwriter flp_sdwriter
 `endif
 
 generate if (EXT_DRIVE) begin : ext   // the external drive's chain (the option above)
-se30_flp_loader #(.BASE(24'h900000)) flp2_loader
+se30_flp_loader #(.BASE(EXT_FLOPPY_BASE)) flp2_loader
 (
 	.clk(clk_sys), .reset_n(flp_reset_n),
 	.img_mounted(img_mounted[1]), .img_size(img_size), .img_readonly(img_readonly),
@@ -660,42 +686,52 @@ se30_flp_loader #(.BASE(24'h900000)) flp2_loader
 	.eject(disk2_eject), .mac_reset_n(machine_reset_n),
 	.disk_in(disk2_in), .img_ds(img2_ds), .img_800k(img2_800k), .img_tags(img2_tags),
 	.img_mfm(img2_mfm), .img_hd(img2_hd),
+	.moof_bytes(moof2_bytes), .moof_period(moof2_period),
 	.readonly(flp2_readonly), .loading(flp2_loading),
 	.hdr_addr(hdr2_addr), .hdr_data(hdr2_data), .is_dc42(flp2_dc42), .file_blks(flp2_blks),
 	.dbg(ld2_dbg)
 );
 
-se30_flp_encoder #(.BASE(24'h900000)) flp2_encoder
+se30_flp_encoder #(.BASE(EXT_FLOPPY_BASE)) flp2_encoder
 (
 	.clk(clk_sys), .reset_n(flp_reset_n),
 	.disk_in(disk2_in), .img_ds(ds2_eff), .img_tags(img2_tags), .img_800k(img2_800k),
 	.img_mfm(img2_mfm), .img_hd(img2_hd),
 	.cyl(disk2_cyl), .trk_cyl(trk2_cyl), .trk_valid(trk2_valid),
 	.trk_addr(trk2_addr), .trk_side(trk2_side), .trk_bit(trk2_bit),
+	.moof_bytes(moof2_bytes), .moof_cells(moof2_cells),
+	.arc_done(arc2_done), .moof_cancel(img_mounted[1] || flp2_loading || disk2_wprot),
+	.moof_wr_req(moof2_req), .moof_wr_addr(moof2_addr), .moof_wr_data(moof2_data), .moof_wr_ack(de2_ack),
+	.moof_commit(moof2_commit), .moof_lba(moof2_lba), .moof_ready(cm2_ready),
 	.trk_we(trk2_we), .trk_wbit(trk2_wbit), .hold(enc2_hold), .dec_addr(dec2_addr), .dec_bit(dec2_bit), .enc_idle(enc2_idle),
 	.mem_req(en2_req), .mem_addr(en2_addr), .mem_rdata(en2_rdata), .mem_ack(en2_ack),
 	.dbg(en2_dbg)
 );
 
-se30_flp_decoder #(.BASE(24'h900000)) flp2_decoder
+se30_flp_decoder #(.BASE(EXT_FLOPPY_BASE)) flp2_decoder
 (
 	.clk(clk_sys), .reset_n(flp_reset_n),
 	.disk_in(disk2_in), .loading(flp2_loading), .write_ok(!disk2_wprot),
 	.img_ds(img2_ds), .img_800k(img2_800k), .img_tags(img2_tags), .img_mfm(img2_mfm), .img_hd(img2_hd), .ds_eff(ds2_eff),
-	.arc_done(arc2_done), .arc_side(arc2_side), .arc_start(arc2_start), .arc_end(arc2_end),
+	.arc_done(arc2_done && moof2_bytes == 0), .arc_side(arc2_side), .arc_start(arc2_start), .arc_end(arc2_end),
 	.arc_whole(arc2_whole), .trk_cells(trk2_cells), .cyl(disk2_cyl),
 	.dec_addr(dec2_addr), .dec_bit(dec2_bit), .enc_idle(enc2_idle), .hold(enc2_hold),
-	.mem_req(de2_req), .mem_addr(de2_addr), .mem_wdata(de2_wdata), .mem_ack(de2_ack),
+	.mem_req(sector2_req), .mem_addr(sector2_addr), .mem_wdata(sector2_data), .mem_ack(de2_ack),
 	.cm_done(cm2_done), .cm_blk(cm2_blk), .cm_ready(cm2_ready),
 	.dbg()
 );
 
-se30_flp_sdwriter #(.BASE(24'h900000)) flp2_sdwriter
+assign de2_req = moof2_req || sector2_req;
+assign de2_addr = moof2_req ? moof2_addr : sector2_addr;
+assign de2_wdata = moof2_req ? moof2_data : sector2_data;
+
+se30_flp_sdwriter #(.BASE(EXT_FLOPPY_BASE)) flp2_sdwriter
 (
 	.clk(clk_sys), .reset_n(flp_reset_n),
 	.img_mounted(img_mounted[1]), .loading(flp2_loading), .write_ok(!disk2_wprot),
 	.dc42(flp2_dc42), .img_tags(img2_tags), .img_800k(img2_800k), .file_blks(flp2_blks),
-	.cm_done(cm2_done), .cm_blk(cm2_blk), .cm_ready(cm2_ready),
+	.moof(moof2_bytes != 0),
+	.cm_done(moof2_commit || cm2_done), .cm_blk(moof2_commit ? moof2_lba : {1'b0, cm2_blk}), .cm_ready(cm2_ready),
 	.flush_req(disk2_eject),
 	.hdr_addr(hdr2_addr), .hdr_data(hdr2_data),
 	.mem_req(wr2_req), .mem_addr(wr2_addr), .mem_rdata(wr2_rdata), .mem_ack(wr2_ack),
@@ -724,6 +760,9 @@ assign en2_dbg       = 16'd0;
 assign trk2_cyl      = 7'd0;
 assign trk2_valid    = 1'b0;
 assign trk2_bit      = 1'b0;
+assign moof2_bytes  = 23'd0;
+assign moof2_period = 23'd0;
+assign moof2_cells  = 18'd0;
 assign flp2_wr_lba   = 32'd0;
 assign flp2_sd_wr    = 1'b0;
 assign flp2_sd_din   = 16'd0;
@@ -860,10 +899,12 @@ se30_machine #(.EXT_DRIVE(EXT_DRIVE), .CDROM_EN(CDROM_EN), .IICX(IICX)) machine
 	.adb_pm_we(adb_pm_we), .adb_pm_waddr(adb_pm_waddr), .adb_pm_wdata(adb_pm_wdata),
 	.disk_in(disk_in), .disk_eject(disk_eject), .disk_cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid),
 	.trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
+	.moof_period(moof_period), .moof_cells(moof_cells),
 	.disk_wprot(disk_wprot), .disk_hd(img_hd), .trk_we(trk_we), .trk_wbit(trk_wbit), .trk_cells(trk_cells),
 	.arc_done(arc_done), .arc_side(arc_side), .arc_start(arc_start), .arc_end(arc_end), .arc_whole(arc_whole),
 	.disk2_in(disk2_in), .disk2_eject(disk2_eject), .disk2_cyl(disk2_cyl), .trk2_cyl(trk2_cyl), .trk2_valid(trk2_valid),
 	.trk2_addr(trk2_addr), .trk2_side(trk2_side), .trk2_bit(trk2_bit),
+	.moof2_period(moof2_period), .moof2_cells(moof2_cells),
 	.disk2_wprot(disk2_wprot), .disk2_hd(img2_hd), .trk2_we(trk2_we), .trk2_wbit(trk2_wbit), .trk2_cells(trk2_cells),
 	.arc2_done(arc2_done), .arc2_side(arc2_side), .arc2_start(arc2_start), .arc2_end(arc2_end), .arc2_whole(arc2_whole),
 	.dbg_via(dbg_via), .dbg_regs(dbg_regs), .dbg_trg(dbg_trg), .dbg_coff(dbg_coff), .dbg_exc(dbg_exc), .dbg_mmuf(dbg_mmuf), .dbg_rpr(dbg_rpr), .dbg_rpk(dbg_rpk), .dbg_jtp(dbg_jtp), .dbg_jte(dbg_jte), .dbg_cache(dbg_cache), .dbg_swim(dbg_swim), .dbg_fdhd2(dbg_fdhd2), .dbg_swim_vread(dbg_swim_vread),

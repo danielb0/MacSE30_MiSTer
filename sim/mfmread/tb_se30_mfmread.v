@@ -86,6 +86,7 @@ module tb_se30_mfmread;
   reg        en_ack = 0;
 
   se30_fdhd drive (
+    .moof_cells(18'd0), .moof_period(23'd0),
     .clk(clk), .c16_en(1'b1), .reset_n(reset_n),
     .enbl_n(enbl1_n), .ph(ph_pin), .sel(via_sel), .sense(sense),
     .disk_in(disk_in), .eject(),
@@ -96,6 +97,7 @@ module tb_se30_mfmread;
     .dbg());
 
   se30_flp_encoder #(.BASE(BASE)) enc (
+    .moof_bytes(23'd0),
     .clk(clk), .reset_n(reset_n),
     .disk_in(disk_in), .img_ds(1'b1), .img_tags(1'b0), .img_800k(1'b1), .img_mfm(img_mfm), .img_hd(img_hd),
     .cyl(cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid),
