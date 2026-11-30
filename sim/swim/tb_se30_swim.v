@@ -154,6 +154,7 @@ module tb_se30_swim;
     .wrdata(wrdata), .wrreq_n(wrreq_n), .hdsel(hdsel), .dbg(dbg_swim));
 
   se30_fdhd drive (
+    .moof_cells(18'd0), .moof_period(23'd0),
     .clk(clk), .c16_en(1'b1), .reset_n(reset_n),
     .enbl_n(enbl1_n), .ph(ph_pin), .sel(via_sel),
     .sense(sense_int), .disk_in(1'b0), .eject(),

@@ -106,6 +106,7 @@ module tb_se30_fdhd;
   wire [15:0] dbg;
 
   se30_fdhd dut (
+    .moof_cells(18'd0), .moof_period(23'd0),
     .clk(clk), .c16_en(1'b1), .reset_n(reset_n),
     .enbl_n(enbl_n), .ph(ph), .sel(sel), .sense(sense),
     .disk_in(disk_in), .eject(eject),

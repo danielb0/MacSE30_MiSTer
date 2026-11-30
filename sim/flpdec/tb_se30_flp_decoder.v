@@ -91,6 +91,7 @@ module tb_se30_flp_decoder;
   wire [31:0] ddbg;
 
   se30_flp_encoder #(.BASE(BASE)) enc (
+    .moof_bytes(23'd0),
     .clk(clk), .reset_n(reset_n),
     .disk_in(disk_in), .img_ds(ds_eff), .img_tags(img_tags), .img_800k(img_800k), .img_mfm(img_mfm), .img_hd(img_hd),
     .cyl(cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid),

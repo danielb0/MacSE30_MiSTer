@@ -92,6 +92,7 @@ module tb_se30_flp_encoder;
   wire [15:0] dbg;
 
   se30_flp_encoder #(.BASE(BASE)) dut (
+    .moof_bytes(23'd0),
     .clk(clk), .reset_n(reset_n),
     .disk_in(disk_in), .img_ds(img_ds), .img_tags(img_tags), .img_800k(img_ds),
     .img_mfm(img_mfm), .img_hd(img_hd),

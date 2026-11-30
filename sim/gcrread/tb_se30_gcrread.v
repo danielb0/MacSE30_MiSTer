@@ -206,6 +206,7 @@ module tb_se30_gcrread;
     .wrdata(swim_wrdata), .wrreq_n(swim_wrreq_n), .hdsel(), .dbg(swim_dbg));
 
   se30_fdhd fdhd (
+    .moof_cells(18'd0), .moof_period(23'd0),
     .clk(clk), .c16_en(phi1), .reset_n(reset_n),
     .enbl_n(enbl1_n), .ph(swim_ph_pin), .sel(via1_pa_pin[5]),
     .sense(fdhd_sense), .disk_in(disk_in), .eject(fdhd_eject),
@@ -215,6 +216,7 @@ module tb_se30_gcrread;
     .dbg(fdhd_dbg));
 
   se30_fdhd fdhd2 (                                    // the external drive (plan 5.14)
+    .moof_cells(18'd0), .moof_period(23'd0),
     .clk(clk), .c16_en(phi1), .reset_n(reset_n),
     .enbl_n(enbl2_n), .ph(swim_ph_pin), .sel(via1_pa_pin[5]),
     .sense(fdhd2_sense), .disk_in(disk2_in), .eject(fdhd2_eject),
@@ -251,6 +253,7 @@ module tb_se30_gcrread;
     .readonly(readonly), .loading(loading), .hdr_addr(6'd0), .hdr_data(), .is_dc42(), .file_blks(), .dbg());
 
   se30_flp_encoder #(.BASE(BASE)) encoder (
+    .moof_bytes(23'd0),
     .clk(clk), .reset_n(reset_n),
     .disk_in(disk_in), .img_ds(img_ds), .img_tags(img_tags), .img_800k(img_800k), .img_mfm(1'b0), .img_hd(1'b0),
     .cyl(cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid),
@@ -270,6 +273,7 @@ module tb_se30_gcrread;
     .readonly(readonly2), .loading(loading2), .hdr_addr(6'd0), .hdr_data(), .is_dc42(), .file_blks(), .dbg());
 
   se30_flp_encoder #(.BASE(BASE2)) encoder2 (
+    .moof_bytes(23'd0),
     .clk(clk), .reset_n(reset_n),
     .disk_in(disk2_in), .img_ds(img2_ds), .img_tags(img2_tags), .img_800k(img2_800k), .img_mfm(1'b0), .img_hd(1'b0),
     .cyl(cyl2), .trk_cyl(trk2_cyl), .trk_valid(trk2_valid),
