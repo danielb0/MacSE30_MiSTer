@@ -66,11 +66,13 @@
 //
 //    17. with the ROM's parameter RAM ($4082E82E, reversed) and Setup $20,
 //        RD as IBM pulses: the cell bands at each boundary's either side -
-//        14 FCLK too narrow (error bit 4), 15 and 39 a 2-unit cell, 40
-//        and 53 a 3, 54 and 69 a 4, 70 too wide (bit 5); after a 3-unit
-//        cell the LSx/LLx row (40 a 2, 41 and 54 a 3, 55 and 70 a 4, 71
-//        too wide); the CSM: 63 minimum cells before an A1 no lock, 64 a
-//        lock, a non-mark byte after a sync back to hunting; the ROM's
+//        14 FCLK too narrow, 15 and 39 a 2-unit cell, 40 and 53 a 3, 54
+//        and 69 a 4, 70 too wide; after a 3-unit cell the LSx/LLx row (40
+//        a 2, 41 and 54 a 3, 55 and 70 a 4, 71 too wide), none of the
+//        errors flagged while hunting; the CSM: 63 minimum cells before an
+//        A1 no lock, 64 a lock, a non-mark byte after a sync back to
+//        hunting, a too-wide cell flagged (bit 5) once locked and not
+//        while hunting; the ROM's
 //        address-field read ($4082E9A6) and data-field read ($4082EA68)
 //        on a sector laid as its formatter lays one, every byte through
 //        the Mark register, the marks flagged (handshake bit 0) and no
@@ -1052,21 +1054,23 @@ module tb_se30_swim;
     // (69.5); after a 3-unit cell LSx, LLx: B2 81 (40.5), B3 110 (55),
     // B4 141 (70.5).  The drive's intervals are 31-32, 46-48, 62-63 FCLK.
     bad = 0;
-    ism_band(31, 14, cls); if (cls != 0 || er != 8'h10) bad = bad + 1;
-    check(bad == 0, "14 FCLK: too narrow (error bit 4)", er, 8'h10);
+    // (hunting, not locked: a cell error sends the CSM back to counting
+    // and is not flagged; the locked case follows the CSM's checks)
+    ism_band(31, 14, cls); if (cls != 0 || er != 8'h00) bad = bad + 1;
+    check(bad == 0, "14 FCLK: too narrow, hunting: no error", er, 8'h00);
     ism_band(31, 15, cls); check(cls == 2 && er == 0, "15 FCLK: a 2-unit cell (B1)", cls, 2);
     ism_band(31, 39, cls); check(cls == 2 && er == 0, "39: 2 units", cls, 2);
     ism_band(31, 40, cls); check(cls == 3 && er == 0, "40: 3 units (B2 after a 2-unit cell)", cls, 3);
     ism_band(31, 53, cls); check(cls == 3, "53: 3 units", cls, 3);
     ism_band(31, 54, cls); check(cls == 4, "54: 4 units (B3)", cls, 4);
     ism_band(31, 69, cls); check(cls == 4 && er == 0, "69: 4 units", cls, 4);
-    ism_band(31, 70, cls); check(cls == 7 && er == 8'h20, "70: too wide (error bit 5, B4)", er, 8'h20);
+    ism_band(31, 70, cls); check(cls == 7 && er == 8'h00, "70: too wide (B4), hunting: no error", er, 8'h00);
     ism_band(47, 40, cls); check(cls == 2, "after a 3-unit cell: 40 is 2 units (B2 81)", cls, 2);
     ism_band(47, 41, cls); check(cls == 3, "  41: 3 units", cls, 3);
     ism_band(47, 54, cls); check(cls == 3, "  54: 3 units (B3 110)", cls, 3);
     ism_band(47, 55, cls); check(cls == 4, "  55: 4 units", cls, 4);
     ism_band(47, 70, cls); check(cls == 4 && er == 0, "  70: 4 units (B4 141)", cls, 4);
-    ism_band(47, 71, cls); check(er == 8'h20, "  71: too wide", er, 8'h20);
+    ism_band(47, 71, cls); check(cls == 7 && er == 8'h00, "  71: too wide, hunting: no error", er, 8'h00);
 
     // the CSM: 63 minimum cells before the mark do not lock, 64 do.  After
     // a 4E (whose last 1 ends a cell) n zero bits make n - 1 minimum cells
@@ -1087,6 +1091,16 @@ module tb_se30_swim;
     ism_arm; m_play; repeat (40) @(posedge clk);
     rd(16'h1200); mv = q; rd(16'h1200);
     check(mv == 8'hA1 && q == 8'hFE, "a non-mark byte after a sync: back to hunting; the next sync's A1 FE", {mv, q}, 16'hA1FE);
+    // cell errors are flagged only once locked: the data-field read hunts
+    // through the 00 sync where a sector write began (a write splice)
+    m_clear; m_byte(8'h4E, 0); m_zeros(65); m_byte(8'hA1, 1);
+    ism_arm; m_play; repeat (200) @(posedge clk);
+    rd(16'h1400); er = q;
+    check(er == 8'h20, "locked on an A1, then a quiet line: too wide (error bit 5)", er, 8'h20);
+    m_clear; m_byte(8'h4E, 0); m_zeros(20);
+    ism_arm; m_play; repeat (200) @(posedge clk);
+    rd(16'h1400); er = q;
+    check(er == 8'h00, "hunting, then a quiet line: back to counting, no error", er, 8'h00);
 
     // the ROM's address-field read ($4082E9A6) and data-field read
     // ($4082EA68) on a sector as the formatter lays it ($4082EC5E)
