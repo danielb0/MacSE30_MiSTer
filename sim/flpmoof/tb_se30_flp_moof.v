@@ -559,6 +559,11 @@ module tb_se30_flp_moof;
       side = 1;
       @(negedge clk);
       check_track(52, 29);
+      // The drive is still in GCR mode: a GCR write to HD media records at
+      // the capture's rate and goes back to the file.
+      write_and_remount(52, 29, 26, 2);
+      side = 1;
+      check_track(52, 29);
       side = 0;
       strobe(3'b001); // step inward
       wait (valid && buffered_cyl == 1);
