@@ -179,9 +179,11 @@ module se30_fdhd #(
   end
   wire [18:0] lcell = mfm ? L_MFM : L_GCR;
   reg         rec;                     // a recording is open
-  // An HD MOOF plays at the capture's rate. During a write the SWIM
+  // An HD MOOF plays at the capture's rate. During an MFM write the SWIM
   // sends nominal HD cells, so run both the recorder and the index at
-  // that rate while keeping the mapped track's cell count.
+  // that rate while keeping the mapped track's cell count. A GCR write to
+  // HD media records at the capture's rate: each GCR cell becomes about
+  // two of the capture's cells, the resolution the track already has.
   wire [22:0] rotation_period = moof_period != 0 && !(rec && hd && mfm)
                                 ? moof_period : {4'd0, lcell};
   reg  [22:0] acc;                     // units into the cell under the head
@@ -210,8 +212,7 @@ module se30_fdhd #(
   wire rd_reg  = (MFM_WRITE && mfm && !wrreq_n) ? (motor_on && index) : rd_data;
 
   // ------------------------------------------------------ recording
-  wire        gate    = !enbl_n && !wrreq_n && data_ok && !wprot && !moof_blank &&
-                        (moof_period == 0 || !hd || mfm);
+  wire        gate    = !enbl_n && !wrreq_n && data_ok && !wprot && !moof_blank;
   reg         wr_q;                    // WRTDATA a clock ago
   reg         wrote;                   // ... and has written a cell
   reg  [17:0] wcur;                    // the write cursor: the last cell written

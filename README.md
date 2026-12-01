@@ -69,8 +69,7 @@ The SE/30 and the IIcx share `boot0.rom` and `boot2.rom`.
 
 The internal drive takes raw (`.dsk` / `.img`) and DiskCopy 4.2 images. Writes to these
 formats go back to the image on the SD card. SE/30, IIcx, IIci and IIxx also mount
-`.moof` bitstream images up to 4 MiB. Writes to mapped 400K and 800K GCR and
-1.44 MB MFM tracks go back to the image on the SD card. Unmapped tracks and
+`.moof` bitstream images up to 4 MiB. Writes to mapped 400K and 800K GCR and 1.44 MB MFM tracks, including GCR written to an HD capture, go back to the image on the SD card. Unmapped tracks and
 flux tracks play as blank tracks.
 
 Eject a disk from within the Mac before mounting another one.
