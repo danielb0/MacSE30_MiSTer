@@ -389,6 +389,8 @@ module tb_se30_flp_moof;
 
   // Decode the remounted cylinder buffer independently of the write monitor.
   // Sliding sync permits any bit alignment and the CRC covers the marks.
+  reg [18:0] rw_mask = 0;             // sectors rewritten besides `rewritten`
+  integer splice_sec = 7;              // the sector whose data sync check_mfm reports
   task check_mfm(input integer head, input integer count, input integer rewritten,
                  output integer splice);
     integer bitpos, sec, field, n, b;
@@ -400,7 +402,7 @@ module tb_se30_flp_moof;
       for (bitpos = 0; bitpos < count && sec <= 18; bitpos = bitpos + 1) begin
         sync = {sync[46:0], encoder.tbuf[head*262144 + bitpos]};
         if (sync == 48'h448944894489) begin
-          if (field == 1 && sec == 7) splice = bitpos - 47 - 12*16;
+          if (field == 1 && sec == splice_sec) splice = bitpos - 47 - 12*16;
           crc = 16'hCDB4; // CRC-CCITT after three A1 bytes
           for (n = 0; n < (field == 0 ? 7 : 515); n = n + 1) begin
             if (bitpos + 16 >= count) $fatal(1, "MFM field crossed index");
@@ -418,7 +420,7 @@ module tb_se30_flp_moof;
                 4: want_data = 2;
               endcase
             end else if (n == 0) want_data = 8'hFB;
-            else want_data = (sec == rewritten) ? replacement(n-1) : 8'hF6;
+            else want_data = (sec == rewritten || (head == 0 && rw_mask[sec])) ? replacement(n-1) : 8'hF6;
             if (n < (field == 0 ? 5 : 513) && word_data !== want_data)
               $fatal(1, "MFM head %0d sector %0d field %0d byte %0d: %h != %h",
                      head, sec, field, n, word_data, want_data);
@@ -450,7 +452,7 @@ module tb_se30_flp_moof;
   endtask
 
   task test_mfm;
-    integer j, splice, side0_splice;
+    integer j, s, splice, side0_splice;
     begin
       for (j = 0; j < length; j = j + 1) expected_image[j] = image[j];
       {expected_image[8], expected_image[9], expected_image[10], expected_image[11]} = 0;
@@ -479,6 +481,35 @@ module tb_se30_flp_moof;
       check_mfm(0, 200003, 7, splice);
       check_mfm(1, 199989, 0, splice);
       $display("rewrote and remounted HD sector 7 with valid CRC and all neighbors intact");
+
+      // The Finder writes a run of sectors, each under its own gate, while
+      // the blocks of the previous ones are still being saved. Check the
+      // live buffer after each, then the file after a remount.
+      expected_block = 3;
+      block_writes = 0;
+      for (s = 8; s <= 12; s = s + 1) begin
+        splice_sec = s;
+        check_mfm(0, 200003, 7, splice);
+        side = 0;
+        swim_access(4, 8'hF5);
+        @(negedge clk); drive.pos = splice - 8; drive.acc = 0;
+        mfm_start(0);
+        mfm_gap(10, 0); mfm_mark(8'hFB);
+        for (j = 0; j < 512; j = j + 1) mfm_byte(0, replacement(j));
+        mfm_byte(2, 0); mfm_gap(4, 8'h4E);
+        mfm_stop;
+        rw_mask[s] = 1;
+        if (s < 12 && encoder.dirty_blocks == 0 && !encoder.save_busy)
+          $display("note: saves for sector %0d finished before the next write", s);
+      end
+      splice_sec = 7;
+      check_mfm(0, 200003, 7, splice);
+      check_mfm(1, 199989, 0, splice);
+      $display("live buffer holds HD sectors 7-12 rewritten back to back");
+      mfm_remount;
+      check_mfm(0, 200003, 7, splice);
+      check_mfm(1, 199989, 0, splice);
+      $display("remounted HD sectors 7-12 with valid CRCs and all neighbors intact");
 
       use_swim = 0;
       mount(0);
@@ -649,5 +680,5 @@ module tb_se30_flp_moof;
     $display("==== PASS: MOOF loader, track buffer and drive");
     $finish;
   end
-  initial #170000000 $fatal(1, "MOOF test timed out");
+  initial #400000000 $fatal(1, "MOOF test timed out");
 endmodule
