@@ -172,8 +172,8 @@ localparam CONF_STR = {
 	"S1,DSKIM*DC*MO*,Mount External Floppy;",
 `endif
 	"-;",
-	"SC2,IMGVHD,Mount SCSI-0;",
-	"SC3,IMGVHD,Mount SCSI-1;",
+	"SC2,IMGVHDHDA,Mount SCSI-0;",
+	"SC3,IMGVHDHDA,Mount SCSI-1;",
 `ifndef SE30_NO_CDROM
 	"SC4,ISOTO*,Mount CD-ROM;",
 `endif
