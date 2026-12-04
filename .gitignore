@@ -63,3 +63,4 @@ sim/wsfb_replay/ram.hex
 sim/wsfb_replay/*.log
 sim/wsfb_replay/transcript
 sim/wsfb_replay/work/
+HANDOFF.md
