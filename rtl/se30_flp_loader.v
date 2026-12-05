@@ -81,13 +81,15 @@ module se30_flp_loader #(
   output reg        img_tags,
   output reg        img_mfm,
   output reg        img_hd,
+  output reg [22:0] moof_bytes,        // zero for sector images
+  output reg [22:0] moof_period,       // bit cell in 1/10000 FCLK
   output reg        readonly,
   output reg        loading,
 
   input       [5:0] hdr_addr,          // the header store, for the writer
   output reg [15:0] hdr_data,          // registered
   output            is_dc42,
-  output     [12:0] file_blks,
+  output     [13:0] file_blks,
 
   output     [15:0] dbg
 );
@@ -125,6 +127,15 @@ module se30_flp_loader #(
   reg  [7:0] dc42_fmt;                 // $50: 0 400K, 1 800K, 2 720K, 3 1440K
   reg [31:0] dc42_dsize, dc42_tsize;   // $40, $44
   reg        old_ack;
+  reg  [3:0] moof_magic;
+  reg  [5:0] moof_chunks;
+  reg  [7:0] moof_version, moof_type, moof_timing;
+  reg        moof_protected;
+  wire       moof_file = &moof_magic;
+  wire       moof_valid = moof_file && (&moof_chunks) && moof_version == 8'd1 &&
+                          moof_type >= 8'd1 && moof_type <= 8'd3 && size_l >= 64'd1536;
+  wire       moof_hd = moof_type == 8'd3;
+  wire [7:0] moof_ticks = moof_timing != 0 ? moof_timing : (moof_hd ? 8'd8 : 8'd16);
 
   // a mount kept until it can take effect (MacPlus's mount_pending): at
   // once when idle, between sectors during a load
@@ -204,6 +215,9 @@ module se30_flp_loader #(
       state <= S_IDLE; sd_rd <= 0; sd_lba <= 0; mem_req <= 0; mem_addr <= 0; mem_wdata <= 0;
       loading <= 0; disk_in <= 0; img_ds <= 0; img_800k <= 0; img_tags <= 0; readonly <= 0;
       img_mfm <= 0; img_hd <= 0;
+      moof_magic <= 0; moof_chunks <= 0; moof_version <= 0; moof_type <= 0; moof_timing <= 0;
+      moof_bytes <= 0; moof_period <= 0;
+      moof_protected <= 0;
       dc42 <= 0; dc42_name_ok <= 0; dc42_fmt <= 0; dc42_dsize <= 0; dc42_tsize <= 0;
       mount_pending <= 0; pend_size <= 0; pend_ro <= 0; size_l <= 0; held <= 0;
       sec_total <= 0; file_word <= 0; drain_idx <= 0; old_ack <= 0;
@@ -249,6 +263,23 @@ module se30_flp_loader #(
           8'd41: if (dc42_name_ok && sd_buff_dout == 16'h0001) dc42 <= 1;
           default: ;
         endcase
+        // Applesauce MOOF header, followed by INFO, TMAP and TRKS.
+        case (sd_buff_addr)
+          8'd0:   moof_magic[0] <= sw_data == 16'h4D4F; // MO
+          8'd1:   moof_magic[1] <= sw_data == 16'h4F46; // OF
+          8'd2:   moof_magic[2] <= sw_data == 16'hFF0A;
+          8'd3:   moof_magic[3] <= sw_data == 16'h0D0A;
+          8'd6:   moof_chunks[0] <= sw_data == 16'h494E; // IN
+          8'd7:   moof_chunks[1] <= sw_data == 16'h464F; // FO
+          8'd10:  begin moof_version <= sw_data[15:8]; moof_type <= sw_data[7:0]; end
+          8'd11:  moof_protected <= |sw_data[15:8];
+          8'd12:  moof_timing <= sw_data[15:8];
+          8'd40:  moof_chunks[2] <= sw_data == 16'h544D; // TM
+          8'd41:  moof_chunks[3] <= sw_data == 16'h4150; // AP
+          8'd124: moof_chunks[4] <= sw_data == 16'h5452; // TR
+          8'd125: moof_chunks[5] <= sw_data == 16'h4B53; // KS
+          default: ;
+        endcase
       end
 
       // ── the MDB's words as sector 2 streams in, and the multiply ──
@@ -281,7 +312,10 @@ module se30_flp_loader #(
             dc42 <= 0; dc42_name_ok <= 0; dc42_fmt <= 0; dc42_dsize <= 0; dc42_tsize <= 0;
             mdb_seen <= 0; mul_busy <= 0; vol_blocks <= 0;
             img_ds <= 0; img_800k <= 0; img_tags <= 0; img_mfm <= 0; img_hd <= 0;
-            if (pend_size != 64'd0) begin
+            moof_magic <= 0; moof_chunks <= 0; moof_version <= 0; moof_type <= 0; moof_timing <= 0;
+            moof_bytes <= 0; moof_period <= 0;
+            moof_protected <= 0;
+            if (pend_size != 64'd0 && pend_size <= 64'd4194304) begin
               // CEIL, not floor: a DC42 file is 84 + payload bytes and
               // never ends on a block boundary, so a floor drops the last
               // sector's tail. Main serves the partial block and the stale
@@ -293,7 +327,7 @@ module se30_flp_loader #(
               loading   <= 1;
               sd_rd     <= 1;
               state     <= S_RD;
-            end else loading <= 0;                   // unmount: the drive goes empty
+            end else loading <= 0;                   // unmount or image larger than the SDRAM window
           end
 
         S_RD: begin
@@ -308,7 +342,12 @@ module se30_flp_loader #(
           end
         end
 
-        S_WAIT: state <= S_DRAIN;                    // one cycle for buf_ram's read port
+        S_WAIT: begin                               // one cycle for buf_ram's read port
+          if (sd_lba == 0 && moof_file) begin
+            dc42 <= 0;
+            state <= moof_valid ? S_DRAIN : S_DONE;
+          end else state <= S_DRAIN;
+        end
 
         S_DRAIN: begin
           if (!mem_req) begin
@@ -347,15 +386,21 @@ module se30_flp_loader #(
 
         S_DONE:
           if (!mul_busy && !mem_req && !mem_ack) begin   // the verdict, and the last word acknowledged
-            img_800k <= is800;
-            img_ds   <= is800 && (!mdb_ok || vol_blocks > SIDEDNESS_THRESHOLD);
-            img_tags <= tags_ok;
-            img_mfm  <= mfm;
-            img_hd   <= mfm && is1440;
+            img_800k <= !moof_file && is800;
+            img_ds   <= moof_file ? (moof_valid && moof_type != 8'd1) :
+                        (is800 && (!mdb_ok || vol_blocks > SIDEDNESS_THRESHOLD));
+            img_tags <= !moof_file && tags_ok;
+            img_mfm  <= moof_file ? (moof_valid && moof_hd) : mfm;
+            img_hd   <= moof_file ? (moof_valid && moof_hd) : (mfm && is1440);
+            if (moof_valid) begin
+              readonly <= readonly || moof_protected;
+              moof_bytes <= size_l[22:0];
+              moof_period <= moof_ticks * 23'd19584;  // 125 ns at 15.6672 MHz
+            end
             // a mount pending, or arriving on this very clock (these
             // assignments come after the pulse's own and would undo them),
             // supersedes this image: not in, and still loading
-            disk_in  <= (gcr || mfm) && !mount_pending && !img_mounted;
+            disk_in  <= (moof_file ? moof_valid : (gcr || mfm)) && !mount_pending && !img_mounted;
             if (!mount_pending && !img_mounted) loading <= 0;
             state    <= S_IDLE;
           end
@@ -366,7 +411,7 @@ module se30_flp_loader #(
   end
 
   assign is_dc42   = dc42;
-  assign file_blks = sec_total[12:0];
+  assign file_blks = sec_total[13:0];
   assign dbg = {disk_in, loading, img_ds, img_800k, img_tags, dc42, state, sd_lba[6:0]};
 
 endmodule

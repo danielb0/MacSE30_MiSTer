@@ -89,15 +89,26 @@ module se30_flp_encoder #(
   input             img_800k,          // the FILE's data region is 1600 blocks (its tags follow it)
   input             img_mfm,           // an MFM disk: the MFM formatter's track
   input             img_hd,            // ... 1.44 MB (18 sectors, 200,000 cells); else 720K (9, 100,000)
+  input      [22:0] moof_bytes,         // zero for a sector image
 
   input       [6:0] cyl,               // the drive's head
   output reg  [6:0] trk_cyl,           // what the buffers hold
   output reg        trk_valid,
   input      [17:0] trk_addr,          // the drive's port
   input             trk_side,
+  output     [17:0] moof_cells,         // selected side's bit count, zero for a blank track
   output reg        trk_bit,
   input             trk_we,            // the drive records trk_wbit there
   input             trk_wbit,
+  input             arc_done,
+  input             moof_cancel,       // replaced, loading, or write-protected
+  output reg        moof_wr_req,       // changed track words back to the image
+  output reg [23:0] moof_wr_addr,
+  output     [15:0] moof_wr_data,
+  input             moof_wr_ack,
+  output reg        moof_commit,       // entire file block is ready for the SD writer
+  output reg [12:0] moof_lba,
+  input             moof_ready,
 
   input             hold,              // the decoder is busy: no rebuild
   input      [18:0] dec_addr,          // the decoder's read: side 1 at SIDE1 + cell
@@ -189,7 +200,7 @@ module se30_flp_encoder #(
   wire  [9:0] mlast = img_hd ? 10'd681 : 10'd653;  // a sector's last byte: gap 3 of 108 or 80
 
   // ------------------------------------------------------------ buffers
-  reg        tbuf [0:399999];                    // both sides' bitstreams
+  reg        tbuf [0:524287];                    // room for two 18-bit MOOF track lengths
   reg [15:0] sbuf [0:261];                       // a sector: 6 tag words, 256 data words
   reg  [7:0] cbuf [0:702];                       // its 703 data-field codes
 
@@ -197,7 +208,10 @@ module se30_flp_encoder #(
   // both in one clock (a read while writing would ask the M10K for the
   // old data on the same port, which true dual-port mode cannot give, and
   // Quartus then builds the buffer from registers; trk_bit holds instead)
-  wire [18:0] pa = trk_side ? SIDE1 + {1'b0, trk_addr} : {1'b0, trk_addr};
+  // Sector images use the decoder's original side stride.
+  wire moof_side;
+  wire [18:0] pa = moof_bytes != 0 ? {moof_side, trk_addr} :
+                   trk_side ? SIDE1 + {1'b0, trk_addr} : {1'b0, trk_addr};
   always @(posedge clk) begin
     if (trk_we) tbuf[pa] <= trk_wbit;
     else        trk_bit <= tbuf[pa];
@@ -205,7 +219,9 @@ module se30_flp_encoder #(
 
   // ------------------------------------------------------------ the build
   localparam S_IDLE = 4'd0, S_SIDE = 4'd1, S_FILL = 4'd2, S_LEAD = 4'd3, S_FETCH = 4'd4,
-             S_NIB = 4'd5, S_SUM = 4'd6, S_EMIT = 4'd7, S_DONE = 4'd8, S_MFM = 4'd9;
+             S_NIB = 4'd5, S_SUM = 4'd6, S_EMIT = 4'd7, S_DONE = 4'd8, S_MFM = 4'd9,
+             S_MAP = 4'd10, S_DESC = 4'd11, S_CHECK = 4'd12, S_BITS_FETCH = 4'd13,
+             S_BITS_COPY = 4'd14, S_BITS_END = 4'd15;
   reg  [3:0] st;
   reg [17:0] wptr;                               // the cell being written
   reg  [8:0] widx;                               // FETCH: the sector buffer's word
@@ -297,10 +313,17 @@ module se30_flp_encoder #(
   reg [18:0] tb_a;
   // (by the write, not the state: a build abandoned on a seek can leave its
   // last write for the first idle clock)
-  wire [18:0] pb = tb_we ? tb_a : dec_addr;
+  wire [18:0] save_addr;
+  wire        save_busy;
+  wire [18:0] pb = tb_we ? tb_a : save_busy ? save_addr : dec_addr;
+  reg         save_bypass, save_wbit;
   always @(posedge clk) begin
     if (tb_we) tbuf[pb] <= tb_d;
     else       dec_bit <= tbuf[pb];
+    // The drive can change a block while it is being saved. The dirty bit
+    // schedules another pass, and this bypass covers a same-cell collision.
+    save_bypass <= trk_we && pa == pb;
+    save_wbit <= trk_wbit;
   end
 
   reg        sb_we;
@@ -324,6 +347,115 @@ module se30_flp_encoder #(
   wire        mlastcell = (wptr + 1'b1 == cells);
   wire        leave = !disk_in || cyl != c;     // abandon the build (no request out)
 
+  // TMAP starts at byte 88 and has one entry per head on each cylinder.
+  // Each TRKS descriptor is four little-endian words at byte 256 + 8*n.
+  reg  [7:0] moof_track;
+  reg  [1:0] moof_field;
+  reg [15:0] moof_block, moof_blocks, moof_shift;
+  reg [31:0] moof_count;
+  reg [17:0] moof_cells0, moof_cells1;
+  reg [12:0] moof_block0, moof_block1;
+  reg [15:0] moof_tail0, moof_tail1;
+  wire [15:0] moof_le = {mem_rdata[7:0], mem_rdata[15:8]};
+  wire  [7:0] map_entry = bside ? mem_rdata[7:0] : mem_rdata[15:8];
+  wire [18:0] moof_word_count = ({1'b0, moof_count[17:0]} + 19'd15) >> 4;
+  wire [25:0] moof_end_byte = {1'b0, moof_block, 9'd0} +
+                              (({8'd0, moof_count[17:0]} + 26'd7) >> 3);
+  assign moof_cells = trk_side ? moof_cells1 : moof_cells0;
+  // A TMAP entry can be shared by the two heads. Use a single buffer for
+  // that descriptor so a later write through either head sees earlier writes.
+  assign moof_side = trk_side &&
+                     !(moof_block0 == moof_block1 && moof_cells0 == moof_cells1);
+
+  // One dirty bit per file block per head. Stream completed blocks during a
+  // recording, leaving its current block until the head moves or the arc ends.
+  // Hold the cylinder until all marked blocks have reached SDRAM and the SD
+  // queue. The cached last word supplies padding beyond the defined bit count.
+  localparam W_IDLE = 3'd0, W_READ = 3'd1, W_SHIFT = 3'd2,
+             W_WORD = 3'd3, W_COMMIT = 3'd4;
+  reg [2:0] save_state;
+  reg [127:0] dirty_blocks;
+  reg [6:0] scan_block, active_block;
+  reg recording;
+  reg save_side, save_last;
+  reg [17:0] save_pos;
+  reg [15:0] save_word;
+  reg [3:0] save_pad;
+  reg [7:0] save_word_offset;
+  wire [17:0] save_cells = save_side ? moof_cells1 : moof_cells0;
+  wire [15:0] save_tail = save_side ? moof_tail1 : moof_tail0;
+  wire save_at_end = save_pos + 1'b1 == save_cells;
+  wire save_cell = moof_bytes != 0 && !moof_cancel &&
+                   trk_we && moof_cells != 0 && trk_addr < moof_cells;
+  wire [6:0] written_block = {moof_side, trk_addr[17:12]};
+  assign save_busy = save_state != W_IDLE;
+  assign save_addr = {save_side, save_pos};
+  wire [15:0] tail_mask = 16'hFFFF >> (5'd16 - {1'b0, save_pad});
+  assign moof_wr_data = (save_word << save_pad) | (save_tail & tail_mask);
+
+  always @(posedge clk or negedge reset_n) begin
+    if (!reset_n) begin
+      save_state <= W_IDLE; dirty_blocks <= 0; scan_block <= 0; active_block <= 0;
+      recording <= 0; save_side <= 0; save_last <= 0; save_pos <= 0;
+      save_word <= 0; save_pad <= 0; save_word_offset <= 0;
+      moof_wr_req <= 0; moof_wr_addr <= 0; moof_commit <= 0; moof_lba <= 0;
+    end else begin
+      moof_commit <= 0;
+      // Even a one-clock unmount must let an outstanding word retire.
+      if (moof_wr_req && moof_wr_ack) moof_wr_req <= 0;
+      if (moof_cancel) begin
+        dirty_blocks <= 0;
+        recording <= 0;
+        save_state <= W_IDLE;
+      end else begin
+        case (save_state)
+          W_IDLE: if (!moof_wr_req && !moof_wr_ack && |dirty_blocks) begin
+            scan_block <= scan_block + 1'b1;
+            if (dirty_blocks[scan_block] && (!recording || active_block != scan_block)) begin
+              dirty_blocks[scan_block] <= 0;
+              save_side <= scan_block[6];
+              save_pos <= {scan_block[5:0], 12'd0};
+              moof_lba <= (scan_block[6] ? moof_block1 : moof_block0) + {7'd0, scan_block[5:0]};
+              save_state <= W_READ;
+            end
+          end
+          W_READ: save_state <= W_SHIFT;
+          W_SHIFT: begin
+            save_word <= {save_word[14:0], save_bypass ? save_wbit : dec_bit};
+            save_pos <= save_pos + 1'b1;
+            if (&save_pos[3:0] || save_at_end) begin
+              save_word_offset <= save_pos[11:4];
+              save_pad <= 4'd15 - save_pos[3:0];
+              save_last <= (&save_pos[11:0] || save_at_end);
+              save_state <= W_WORD;
+            end else save_state <= W_READ;
+          end
+          W_WORD:
+            if (moof_wr_req) begin
+              if (moof_wr_ack) begin
+                save_state <= save_last ? W_COMMIT : W_READ;
+              end
+            end else if (!moof_wr_ack) begin
+              moof_wr_addr <= BASE + {3'd0, moof_lba, save_word_offset};
+              moof_wr_req <= 1;
+            end
+          W_COMMIT: if (moof_ready) begin
+            moof_commit <= 1;
+            save_state <= W_IDLE;
+          end
+          default: save_state <= W_IDLE;
+        endcase
+        // A write concurrent with the start of a save takes precedence.
+        if (save_cell) begin
+          dirty_blocks[written_block] <= 1;
+          active_block <= written_block;
+          recording <= 1;
+        end
+        if (arc_done || !disk_in) recording <= 0;
+      end
+    end
+  end
+
   always @(posedge clk or negedge reset_n) begin
     if (!reset_n) begin
       st <= S_IDLE; trk_valid <= 0; trk_cyl <= 7'h7F; mem_req <= 0; mem_addr <= 0;
@@ -332,6 +464,9 @@ module se30_flp_encoder #(
       ci <= 0; j <= 0; bk <= 0; j6 <= 0; cur <= 0; cbuf_ra <= 0;
       mm <= 0; ph <= 0; pd <= 0; mk <= 0; crc <= 16'hFFFF;
       tb_we <= 0; tb_a <= 0; tb_d <= 0; sb_we <= 0; sb_a <= 0; sb_d <= 0; cb_we <= 0; cb_a <= 0; cb_d <= 0;
+      moof_track <= 0; moof_field <= 0; moof_block <= 0; moof_blocks <= 0;
+      moof_shift <= 0; moof_count <= 0; moof_cells0 <= 0; moof_cells1 <= 0;
+      moof_block0 <= 0; moof_block1 <= 0; moof_tail0 <= 0; moof_tail1 <= 0;
     end else begin
       tb_we <= 0; sb_we <= 0; cb_we <= 0;
       if (!disk_in) trk_valid <= 0;
@@ -339,14 +474,90 @@ module se30_flp_encoder #(
       if (st != S_IDLE && !mem_req && leave) st <= S_IDLE;
       else case (st)
         S_IDLE:
-          if (disk_in && !hold && !(trk_valid && trk_cyl == cyl)) begin
+          if (disk_in && !hold && !save_busy && !(|dirty_blocks) && !save_cell &&
+              !(trk_valid && trk_cyl == cyl)) begin
             trk_valid <= 0; c <= cyl; bside <= 0; st <= S_SIDE;
           end
 
         S_SIDE: begin                            // a side begins
           wptr <= 0; slot <= 0; lcnt <= lead; lm <= lead_m;
           j <= 0; bk <= 0; ph <= 0; pd <= 0; mm <= 0; cur <= 8'h4E; mk <= 0;
-          st <= img_mfm ? S_MFM : (bside && !img_ds) ? S_FILL : S_LEAD;
+          if (moof_bytes != 0) st <= S_MAP;
+          else st <= img_mfm ? S_MFM : (bside && !img_ds) ? S_FILL : S_LEAD;
+        end
+
+        S_MAP: begin
+          if (mem_req) begin
+            if (mem_ack) begin
+              mem_req <= 0;
+              moof_track <= map_entry;
+              moof_field <= 0;
+              moof_count <= 0;
+              st <= map_entry < 8'd160 ? S_DESC : S_BITS_END;
+            end
+          end else if (!mem_ack) begin
+            mem_addr <= BASE + 24'd44 + {17'd0, c};
+            mem_req <= 1;
+          end
+        end
+
+        S_DESC: begin
+          if (mem_req) begin
+            if (mem_ack) begin
+              mem_req <= 0;
+              case (moof_field)
+                2'd0: moof_block <= moof_le;
+                2'd1: moof_blocks <= moof_le;
+                2'd2: moof_count[15:0] <= moof_le;
+                2'd3: begin moof_count[31:16] <= moof_le; st <= S_CHECK; end
+              endcase
+              moof_field <= moof_field + 1'b1;
+            end
+          end else if (!mem_ack) begin
+            mem_addr <= BASE + 24'd128 + {14'd0, moof_track, moof_field};
+            mem_req <= 1;
+          end
+        end
+
+        S_CHECK: begin
+          if (moof_count == 0 || moof_count[31:18] != 0 || moof_block < 16'd3 ||
+              moof_word_count > {moof_blocks, 8'd0} || moof_end_byte > {3'd0, moof_bytes}) begin
+            moof_count <= 0;
+            st <= S_BITS_END;
+          end else st <= S_BITS_FETCH;
+        end
+
+        S_BITS_FETCH: begin
+          if (mem_req) begin
+            if (mem_ack) begin
+              mem_req <= 0;
+              moof_shift <= mem_rdata;
+              if ({5'd0, wptr[17:4]} + 1'b1 == moof_word_count) begin
+                if (bside) moof_tail1 <= mem_rdata;
+                else       moof_tail0 <= mem_rdata;
+              end
+              st <= S_BITS_COPY;
+            end
+          end else if (!mem_ack) begin
+            mem_addr <= BASE + {moof_block, 8'd0} + {10'd0, wptr[17:4]};
+            mem_req <= 1;
+          end
+        end
+
+        S_BITS_COPY: begin
+          tb_we <= 1; tb_a <= {bside, wptr}; tb_d <= moof_shift[15];
+          moof_shift <= {moof_shift[14:0], 1'b0};
+          wptr <= wptr + 1'b1;
+          if (wptr + 1'b1 == moof_count[17:0]) st <= S_BITS_END;
+          else if (&wptr[3:0]) st <= S_BITS_FETCH;
+        end
+
+        S_BITS_END: begin
+          if (bside) begin
+            moof_cells1 <= moof_count[17:0]; moof_block1 <= moof_block[12:0]; st <= S_DONE;
+          end else begin
+            moof_cells0 <= moof_count[17:0]; moof_block0 <= moof_block[12:0]; bside <= 1; st <= S_SIDE;
+          end
         end
 
         S_FILL: begin                            // side 1 of a single-sided disk: no flux

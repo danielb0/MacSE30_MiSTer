@@ -92,7 +92,7 @@ module tb_se30_flp_sdwriter;
   wire        disk_in, img_ds, img_800k, img_tags, readonly, loading, is_dc42;
   wire  [5:0] hdr_addr;
   wire [15:0] hdr_data;
-  wire [12:0] file_blks;
+  wire [13:0] file_blks;
   reg         cm_done = 0, flush_req = 0;
   reg         ld_eject = 0;           // the loader's eject (the writer's is flush_req)
   reg  [11:0] cm_blk = 0;
@@ -114,8 +114,8 @@ module tb_se30_flp_sdwriter;
   se30_flp_sdwriter #(.BASE(BASE), .ACK_TIMEOUT_BITS(11), .QDEPTH_BITS(4)) dut (
     .clk(clk), .reset_n(reset_n),
     .img_mounted(img_mounted), .loading(loading), .write_ok(!readonly),
-    .dc42(is_dc42), .img_tags(img_tags), .img_800k(img_800k), .file_blks(file_blks),
-    .cm_done(cm_done), .cm_blk(cm_blk), .cm_ready(cm_ready),
+    .dc42(is_dc42), .img_tags(img_tags), .img_800k(img_800k), .moof(1'b0), .file_blks(file_blks),
+    .cm_done(cm_done), .cm_blk({1'b0, cm_blk}), .cm_ready(cm_ready),
     .flush_req(flush_req),
     .hdr_addr(hdr_addr), .hdr_data(hdr_data),
     .mem_req(wr_req), .mem_addr(wr_addr), .mem_rdata(wr_rdata), .mem_ack(wr_ack),
