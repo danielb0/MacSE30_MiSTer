@@ -162,6 +162,8 @@ module se30_machine #(
   output [17:0] trk_addr,              // the cell under the head
   output        trk_side,
   input         trk_bit,               // its bit, a clock after trk_addr
+  input  [17:0] moof_cells,
+  input  [22:0] moof_period,
   input         disk_wprot,            // the image is read-only: /WRTPRT (plan 5.15.3)
   input         disk_hd,               // the medium is high-density: $F (plan 5.13)
   output        trk_we,                // the drive records trk_wbit at trk_addr (5.15.3)
@@ -182,6 +184,8 @@ module se30_machine #(
   output [17:0] trk2_addr,
   output        trk2_side,
   input         trk2_bit,
+  input  [17:0] moof2_cells,
+  input  [22:0] moof2_period,
   input         disk2_wprot,
   input         disk2_hd,
   output        trk2_we,
@@ -351,7 +355,7 @@ module se30_machine #(
   // alike (both acknowledges are mem_ack, and GLUE's din_r takes the ROM
   // port's data last), so empty_q is latched on every access and cleared
   // by a ROM one.  The ROM at word $C00000 (24 MB), in the system region
-  // at 16-32 MB with the floppy images (16 and 18 MB).
+  // at 16-32 MB with the floppy images (16 and 26 MB).
   wire [24:0] ram_phys;
   wire        ram_empty, ram_empty_q;
   se30_simms simms (
@@ -497,6 +501,7 @@ module se30_machine #(
     .enbl_n(enbl1_n), .ph(swim_ph_pin), .sel(via1_pa_pin[5]),
     .sense(fdhd_sense), .disk_in(disk_in), .eject(disk_eject),
     .cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid), .trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
+    .moof_cells(moof_cells), .moof_period(moof_period),
     .hd(disk_hd), .wprot(disk_wprot), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
     .trk_we(trk_we), .trk_wbit(trk_wbit), .trk_cells(trk_cells),
     .arc_done(arc_done), .arc_side(arc_side), .arc_start(arc_start), .arc_end(arc_end), .arc_whole(arc_whole),
@@ -512,6 +517,7 @@ module se30_machine #(
       .enbl_n(enbl2_n), .ph(swim_ph_pin), .sel(via1_pa_pin[5]),
       .sense(fdhd2_sense), .disk_in(disk2_in), .eject(disk2_eject),
       .cyl(disk2_cyl), .trk_cyl(trk2_cyl), .trk_valid(trk2_valid), .trk_addr(trk2_addr), .trk_side(trk2_side), .trk_bit(trk2_bit),
+      .moof_cells(moof2_cells), .moof_period(moof2_period),
       .hd(disk2_hd), .wprot(disk2_wprot), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
       .trk_we(trk2_we), .trk_wbit(trk2_wbit), .trk_cells(trk2_cells),
       .arc_done(arc2_done), .arc_side(arc2_side), .arc_start(arc2_start), .arc_end(arc2_end), .arc_whole(arc2_whole),
