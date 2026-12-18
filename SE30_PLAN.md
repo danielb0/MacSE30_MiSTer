@@ -17112,6 +17112,7 @@ status and where each was decided. Test tooling is not listed here.
 | 13 | **Explain the 68882 benchmarks' ~6-10 % slowness** (Speedometer 4.02, compile 41: KWhet 0.90, Matrix 0.93, FFT 0.83, FPU average 0.94 of the built-in record; KNOWN ISSUES 1). The profile puts it in the CPU's side of the coprocessor dialog (46.4 clocks an FPU instruction, ~6 CIR cycles; the 68882 busy 4.3 %). FIRST (Daniel, 2026-11-01): rerun Speedometer 4.02's FPU set on the current core - compile 41 came before the A/UX fixes (KNOWN ISSUES 25-53), several in the FPU dialog and its fault paths; the gap may have moved. **DONE (Daniel, 2026-11-01): the full Speedometer 4.02 suite on the current core is identical to the saved set 'Macintosh IIcx v1', made with a much earlier core (compile 9 on the IIcx, 2026-10-10: FPU FFT 0.07, KWhet 0.17, Matrix 0.09) - the A/UX fixes moved no figure; the gap stands.** Then: a sim/cpfpu bench timing FADD/FMUL/FMOVE loops clock by clock, the dialog split from the arithmetic, the CIR cycles held to the 68030's documented bus-cycle times; any clocks between them are the kernel's. ~1 h of bench work, no long runs | **DONE 2026-11-02 (Daniel: "go ahead with the FPU bench"): the dialog is not slow** - `sim/cpfpu` PROG=ftime + `ftime.py`, results in `sim/cpfpu/ftime_results.txt`; KNOWN ISSUES 1 has the reading | 2026-11-01 |
 | 14 | **Report NetBSD's mac68k `ncrscsi` completion bug upstream** (KNOWN ISSUES 62): `sys/arch/mac68k/dev/ncr5380.c` finish_req sets `XS_STS_DONE` before `scsipi_done()`, which then skips releasing the periph (`scsipi_base.c` ~1622), so the second command on any disk hangs; candidate fix: drop that line (as the atari copy has). No core change and no local kernel patch - we patch only if it goes into NetBSD's own source (a GNATS PR, port-mac68k) | **optional** (Daniel, 2026-11-08: "I don't see much point patching it ourselves, unless we merge it in with the upstream code") | KNOWN ISSUES 62 |
 | 15 | **Networking over the serial port**: route an SCC channel (the modem port) to the MiSTer UART, with an OSD UART mode (as other cores: PPP / modem emulation on the MiSTer's Linux side); the Mac runs MacTCP with MacPPP or FreePPP. Small logic (the SCC exists; wiring, the mode, the baud clocks; about 2-3k ALMs of headroom once the probes are out: SE/30 test build 40,145 / 41,910 with them). Security and support stay on MiSTer's Linux side. Limits: modem-port speed, no TLS (FTP, Telnet, Gopher, IRC, local file transfer). One job with item 9 (MIDI / MT32-pi): the same routing plus a MIDI mode. NOT planned: real Ethernet (a PDS or NuBus DP8390-family card) - the framework has no Ethernet frame path to the core; a rabbit hole | **nice to have, not urgent** (Daniel, 2026-11-08: "We might get it at some point") - a peripheral change, no CPU sweep chain | here |
+| 19 | **32-bit clean ROMs on the SE/30 and IIcx**: the period upgrade of a IIsi or IIfx ROM SIMM in place of the stock 32-bit dirty ROM ($97221136), so the Mac runs 32-bit without MODE32 and addresses RAM above 8 MB natively (Section 1.5's notes, and the "RAM to 128 MB with a 32-bit clean ROM" item in 3.7). The core already decodes all 32 bits; its share: load the other ROM (512 KB, not 256 KB: the ROM loader, its SDRAM placement, the ROM window), the RAM sizes it unlocks, and whatever machine checks that ROM makes on SE/30 / IIcx hardware - read from the documentation and the ROM first. Real SE/30 owners also edited the System file ("Gamba's page", ResEdit); 68kMLA's report of it hit a Sad Mac after changing the Memory control panel, so the first board test is on a scratch image, PRAM reset first. The IIci's ROM ($368CADFE) is also 32-bit clean and already in hand. Numbered 19 because the iici branch already has 16-18 | **next release** (Daniel, 2026-12-03: "It's a hack, but an authentic hack. We'll see if we can get it to work"); an OSD option, the stock ROM staying the default; pairs with item 3 (128 MB) | the next-release backlog, 2026-12-03 |
 
 **KNOWN ISSUES (accepted deviations and open faults; opened 2026-10-04 by
 Daniel - add to it, move items out when fixed).**
@@ -22964,6 +22965,37 @@ Daniel - add to it, move items out when fixed).**
     resolution makes a big difference. It is very slow of course." The
     uxterm's `ps -xa` shows X at 4:02 of CPU time; xterm's own time grew
     0:59.46 -> 1:00.10 across the one ps.
+67. **OPEN, NEXT RELEASE (Daniel, 2026-12-04: "Yes, add it"; then "Add
+   fixing the disk performance to the backlog for the next release") - LARGE DISK WRITES ARE
+   SLOWER THAN A REAL MACHINE** (measured on the IIcx, and on the SE/30:
+   Meauxdal's SE/30 build, its ring unchanged at 32, against the real
+   SE/30 = 1.00, screenshots 20261204_103351/103401/103409: Overall 1.59,
+   reads 0.97-3.40, 1K/4K/16K writes 3.35/1.67/0.998, **64K 0.705, 256K
+   0.622** - the same as the IIcx release figures divided by Norton's
+   SE/30 row, so the same mechanism). Found while measuring
+   Meauxdal's MOOF test build of the IIcx (its SCSI ring halved, 32 -> 16
+   sectors, for M10Ks). Norton System Info's Detailed Ratings, Disk, the
+   PM 6100/60 = 1.00 (Daniel's screenshots 20261204_095758-screen.png and
+   20261204_095807-screen.png; IIcx, System 7.5.5, 16 MB, 32-bit, the
+   same disk image): release 20261125 Overall 1.53, reads 0.80-3.60, 1K
+   write 3.33, 4K 1.66, 16K 0.997, **64K 0.624, 256K 0.510**; Norton's
+   real SE/30 64K 0.883, 256K 0.827, its IIfx 0.853 / 0.764, its IIcx
+   0.830 / 0.763 (screenshots 20261204_100733/100747: ours / real IIcx
+   64K 0.75, 256K 0.67; the 16-sector build 0.59 / 0.49; Overall 1.64,
+   reads 1.05-3.43, 1K-16K writes 1.00-3.33). So writes of
+   64K and up run at ~0.65-0.75 x a real machine while everything else is
+   far ahead (KNOWN ISSUES 2), and the Overall hides it. Cause, from
+   rtl/scsi.v's write path: each HPS request costs a whole SD card write
+   (Main opens a writable image O_SYNC), and a request carries at most the
+   ring, 32 sectors = 16 KB (RING_LOG <= 5: the HPS buffer's 13-bit word
+   address), so a long write pays one SD write per 16 KB. The 16-sector
+   build proves the mechanism: reads unchanged, 16K/64K/256K writes -12 /
+   -22 / -26 %, Overall 1.44. Not a core timing fault and nothing paced
+   (the disk rule stands); a fix would have to cut the per-request cost
+   on the HPS side (no O_SYNC, or larger requests) or overlap requests,
+   so it needs Main's side looked at first. Numbered 67 because the iici
+   branch already has 65-66. Consequence now: the SCSI ring is not a
+   place to find M10Ks (Meauxdal's build: the next-release backlog, MOOF).
 
 **THE BUG-CLASS SCANS (Daniel, 2026-10-18: "I'd rather scan now than meet
 some sporadic intermittent bug in six months time"; both cores' next test
