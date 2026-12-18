@@ -17112,6 +17112,9 @@ status and where each was decided. Test tooling is not listed here.
 | 13 | **Explain the 68882 benchmarks' ~6-10 % slowness** (Speedometer 4.02, compile 41: KWhet 0.90, Matrix 0.93, FFT 0.83, FPU average 0.94 of the built-in record; KNOWN ISSUES 1). The profile puts it in the CPU's side of the coprocessor dialog (46.4 clocks an FPU instruction, ~6 CIR cycles; the 68882 busy 4.3 %). FIRST (Daniel, 2026-11-01): rerun Speedometer 4.02's FPU set on the current core - compile 41 came before the A/UX fixes (KNOWN ISSUES 25-53), several in the FPU dialog and its fault paths; the gap may have moved. **DONE (Daniel, 2026-11-01): the full Speedometer 4.02 suite on the current core is identical to the saved set 'Macintosh IIcx v1', made with a much earlier core (compile 9 on the IIcx, 2026-10-10: FPU FFT 0.07, KWhet 0.17, Matrix 0.09) - the A/UX fixes moved no figure; the gap stands.** Then: a sim/cpfpu bench timing FADD/FMUL/FMOVE loops clock by clock, the dialog split from the arithmetic, the CIR cycles held to the 68030's documented bus-cycle times; any clocks between them are the kernel's. ~1 h of bench work, no long runs | **DONE 2026-11-02 (Daniel: "go ahead with the FPU bench"): the dialog is not slow** - `sim/cpfpu` PROG=ftime + `ftime.py`, results in `sim/cpfpu/ftime_results.txt`; KNOWN ISSUES 1 has the reading | 2026-11-01 |
 | 14 | **Report NetBSD's mac68k `ncrscsi` completion bug upstream** (KNOWN ISSUES 62): `sys/arch/mac68k/dev/ncr5380.c` finish_req sets `XS_STS_DONE` before `scsipi_done()`, which then skips releasing the periph (`scsipi_base.c` ~1622), so the second command on any disk hangs; candidate fix: drop that line (as the atari copy has). No core change and no local kernel patch - we patch only if it goes into NetBSD's own source (a GNATS PR, port-mac68k) | **optional** (Daniel, 2026-11-08: "I don't see much point patching it ourselves, unless we merge it in with the upstream code") | KNOWN ISSUES 62 |
 | 15 | **Networking over the serial port**: route an SCC channel (the modem port) to the MiSTer UART, with an OSD UART mode (as other cores: PPP / modem emulation on the MiSTer's Linux side); the Mac runs MacTCP with MacPPP or FreePPP. Small logic (the SCC exists; wiring, the mode, the baud clocks; about 2-3k ALMs of headroom once the probes are out: SE/30 test build 40,145 / 41,910 with them). Security and support stay on MiSTer's Linux side. Limits: modem-port speed, no TLS (FTP, Telnet, Gopher, IRC, local file transfer). One job with item 9 (MIDI / MT32-pi): the same routing plus a MIDI mode. NOT planned: real Ethernet (a PDS or NuBus DP8390-family card) - the framework has no Ethernet frame path to the core; a rabbit hole | **nice to have, not urgent** (Daniel, 2026-11-08: "We might get it at some point") - a peripheral change, no CPU sweep chain | here |
+| 16 | **A fast cache-card mode on the IIci** (a third OSD choice beside the authentic 32 KB / 128 KB card; the authentic card stays the default): the CPU stays paced, only memory answers sooner - NOT the unpaced CPU switch ruled out 2026-10-05. Levers: (a) writes UPDATE a held long instead of forgetting it (G p 224's other typical design; cache3 on the board: Norton CPU 10.3 / video 30.2 against cache4's 9.79 / 25.8); (b) a cheaper miss - the MDU's cycle started while the tag is checked instead of a late retry (UM 12.6's parallel scheme; new work, needs a timing check); (c) a burst (2-1-1-1) on a hit, filling the 68030's own caches faster. Never allocate on writes (cache2's Sad Mac: the ROM's RAM sizing). Ceiling: a hit is already the 68030's two-clock minimum, so the gain is waits removed - est. 5-20 % by program, most in video and copies. Cost small: XC_WUPD becomes a bit taken at reset (tg68k.v) | **wanted, after the release and after the authentic card is settled** (Daniel, 2026-11-17) | plan block "THE CACHE CARD AGAINST ITS DOCUMENTS"
+| 17 | **A "fantasy Mac II" - as fast as the FPGA allows** (a SEPARATE core, never a variant of the IIci; for our entertainment, perhaps a forum post - people do the same with other machines): the kernel unpaced (~1.8x a 68030 at the same clock, measured in October), its clock pushed from 25 to ~30 MHz (the IIci meets 25 MHz with ~6 ns spare; further means pipelining the kernel), memory at the bus minimum (+20-40 % on copies), video contention removed (screen work 1.5-2x), the 68882 engine clocked up (2-3x, its own timing work). Estimate ~2-2.5x a real IIci, about a Quadra 700. Costs: software and drivers that rely on 68030 timing - the floppy's GCR loop (a one-clock margin unpaced), sound, serial, games' timing loops; the ROM recalibrates its delays at boot, not everything. Beyond it is a 68040 core (the Centris 650 idea). GOAL (Daniel, 2026-11-17): faster than a IIfx (~1.6-2x a IIci) and competing with the lesser Quadras / Centrises (610 / 605 ~2-2.5x, the Quadra 700 ~2.5-3x - general figures, to measure) **ITS NAME (Daniel, 2026-11-18: perhaps "Macintosh IIxx", shown in About This Macintosh and wherever the model is named):** the ROM holds no name - it reports a machine number (the IIci: Gestalt 11) and the System file holds the names (a string list, from memory STR# -16395: CONFIRM in ResEdit). Keep the IIci's number: software decides what it supports by it; a new number risks "does not support this Macintosh" or the generic name. WANTED: the name on ANY disk, so (a) THE GOAL - the fantasy core's own patched ROM answers the request for that one name string itself (an intercept in the ROM's resource code, which the System's patches still call down into; free ROM space, a little 68000 code, the ROM checksum corrected) - feasible on paper, UNTESTED; try it against the ROM alone in sim or MAME first; (b) the fallback - a small extension per System Folder that changes the string only on this core. Utilities with their own tables (TattleTech, Norton, Speedometer), A/UX and NetBSD will still say IIci - accepted. | **maybe, for fun; not for release as an authentic machine** (Daniel, 2026-11-17) | here |
+| 18 | **The Portrait Display on a rotated monitor (IIci)**: Portrait mode sends the 640x870 picture upright inside a landscape HDMI frame, bars at the sides; on a monitor turned on its side (Daniel has a rotating stand coming, 2026-11) it would lie sideways. Wanted: the core turns the picture a quarter turn, direction chosen in the OSD, in Portrait mode only. MiSTer's way is the arcade cores': the frame through a frame buffer in the board's DDR memory, read out rotated (the template's MISTER_FB and the arcade framework's rotation block; MacIIci.sv has neither today). To read first: the template's frame-buffer interface and arcade_video's screen_rotate; the cost in ALMs (room: ~640 since YC and ALSA went) and the frame of latency. A change in the video path of a design that closes timing narrowly - bench and board it on its own build. | WANTED, BEFORE THE IIci's RELEASE IF POSSIBLE (Daniel, 2026-11-18: "I would like to add it before the release if possible"); after the first forum test build | 2026-11-18 |
 | 19 | **32-bit clean ROMs on the SE/30 and IIcx**: the period upgrade of a IIsi or IIfx ROM SIMM in place of the stock 32-bit dirty ROM ($97221136), so the Mac runs 32-bit without MODE32 and addresses RAM above 8 MB natively (Section 1.5's notes, and the "RAM to 128 MB with a 32-bit clean ROM" item in 3.7). The core already decodes all 32 bits; its share: load the other ROM (512 KB, not 256 KB: the ROM loader, its SDRAM placement, the ROM window), the RAM sizes it unlocks, and whatever machine checks that ROM makes on SE/30 / IIcx hardware - read from the documentation and the ROM first. Real SE/30 owners also edited the System file ("Gamba's page", ResEdit); 68kMLA's report of it hit a Sad Mac after changing the Memory control panel, so the first board test is on a scratch image, PRAM reset first. The IIci's ROM ($368CADFE) is also 32-bit clean and already in hand. Numbered 19 because the iici branch already has 16-18 | **next release** (Daniel, 2026-12-03: "It's a hack, but an authentic hack. We'll see if we can get it to work"); an OSD option, the stock ROM staying the default; pairs with item 3 (128 MB) | the next-release backlog, 2026-12-03 |
 
 **KNOWN ISSUES (accepted deviations and open faults; opened 2026-10-04 by
@@ -22997,6 +23000,205 @@ Daniel - add to it, move items out when fixed).**
    branch already has 65-66. Consequence now: the SCSI ring is not a
    place to find M10Ks (Meauxdal's build: the next-release backlog, MOOF).
 
+65. **OPEN (IIci only; Daniel 2026-11-14: "put it on the list") - THE KCLK
+WRAPPER'S clk_sys <-> clk_k CROSSINGS ARE HELD SAFE BY THE FITTER, NOT BY THE
+DESIGN.** In rtl/tg68k/tg68k.v's KCLK mode the kk_* registers (clk_k, 25 MHz)
+take clk_sys registers, and are taken by them, on an edge the two clocks
+share, several with no logic between (din_r <-> kk_din, cyc_fc -> kk_ffc).
+Such a hop's hold margin is the skew between two clock trees, so the router
+has to pad it with wire. With the device 95 % full it could not: build
+probes5 left cyc_fc[0] -> kk_ffc[0] 4-36 ps short, build probes6 left
+din_r <-> kk_din 0.2-0.425 ns short at every corner (and routed for 24
+minutes where a clean build takes 13). TODAY's MEASURE: MacIIci.sdc asks the
+fitter alone for 0.3 ns of minimum delay into and out of kk_*; the analysis
+keeps the true figures, so a miss still shows. THE REAL FIX, BEFORE A
+RELEASE: no register-to-register hop on a shared edge - take each crossing
+on the edge half a clk_k away (the wrapper already has phi1 / phi2), or run
+the kernel on clk_sys with a clock enable and multicycle constraints in
+place of a second clock tree. Either is a wrapper change: the kernel-input
+trace equality (sim/system KCLK=1, ktrace_cmp.py) is its proof, and the
+SE/30 and IIcx builds must come out identical. Until then: every IIci build
+is read for hold at every corner (scripts/sta_corners_iici.tcl), and a
+build that routes long is suspect before its report is read.
+
+66. **NetBSD's BUG, NOT THE CORE (proven on the board 2026-11-18 with a patched kernel: the end of this entry); was: OPEN, MUST BE RESOLVED BEFORE THE IIci's RELEASE (Daniel, 2026-11-17)
+    - NETBSD KERNEL PANIC "MMU fault" ON SHUT DOWN FROM X, IIci, 32 MB.**
+    Build cache6, 128K card (to confirm), NetBSD 11.1 nopoke-mono kernel,
+    after a ~25 min X session with heavy paging (swap 17 MB used; X 36 MB).
+    Screenshot 20261117_155956: trap(frame, 8 = MMU fault, code $4020145,
+    v $10A0BF14) in pmap_remove_mapping + $20, from uvm_proc_exit ->
+    uvmspace_free -> uvm_unmap_detach -> amap_unref -> amap_pp_adjref ->
+    amap_wiperange -> uvm_anfree -> pmap_page_protect -> pmap_remove_mapping
+    (pmap $90DF58, va $5F8A000, pte $10A0BF14): the kernel faulted reading
+    a page-table entry through its own page-table map - NetBSD's tables
+    damaged, or a wrong translation.  No dump: /etc/sysctl.conf sets
+    ddb.onpanic 1 -> 0, and savecore found "dump time is zero" (nothing
+    written to sd1b; its kvm errors are NetBSD's tooling).  New on the IIci
+    and in play: bank B (32 MB = 16 + 16; first heavy use under paging),
+    the cache card's coherence with the MMU's table walks and U/M writes,
+    the KCLK wrapper (posted writes, bursts).  A/UX ran clean on the IIci
+    at 16 MB (bank A only); the IIcx and SE/30 ran NetBSD without this.
+    NetBSD needs 20 MB, and the IIci's sizes are 4 / 8 / 16 (A only) / 32,
+    so bank B cannot be left out under NetBSD.
+    SECOND RUN (Daniel, 2026-11-17 ~16:45, the same 32 MB, no X): shut down
+    CLEANLY.  So the panic needs the heavy X session - paging (swap 17 MB)
+    and big processes exiting - not the shutdown itself.  A reproduction
+    must run X (or another memory-hungry load) first.
+    REPRODUCED (Daniel, 2026-11-17 ~20:45, build cache7, 128K card, 32 MB,
+    ddb.onpanic=1; X then `halt` from X; screenshots 20261117_204848 ..
+    204935): the SAME panic.  pid 1195, killed by signal 9 (halt's
+    SIGKILL; sigexit -> exit1 -> uvm_proc_exit -> uvmspace_free ->
+    uvm_unmap_detach -> amap_wipeout -> uvm_anfree -> pmap_page_protect ->
+    pmap_remove_mapping(pmap $90DF10, va $5EBE000, pte $10A0BD7C) + $20).
+    "uvm_fault(kernel_map, $10A0A000, 1) -> 0xe" (EFAULT: NetBSD's own map
+    has no entry for that page-table page); trap type 8, code $4020145 =
+    MMUSR $0402 (I, 2 levels) + SSW $0145 (supervisor data read, long, DF);
+    kernel pc $25418.  READ: pmap_page_protect removes every mapping of a
+    shared page; one pv entry (another pmap's) points into a page-table page
+    the kernel has already freed (NetBSD's map AND the MMU both say invalid -
+    the MMU did not misread a valid table).  Same function and the same
+    $10A0Bxxx region both times: reproducible and specific, not random
+    corruption.  EITHER a NetBSD mac68k pmap bug under mass exit with shared
+    anons, OR the core corrupting a pmap record (a write lost, a stale read
+    - the card, bank B).  DISCRIMINATORS: (a) the same run, card None; (b)
+    the same run on the IIcx core (no card, no bank B, no KCLK) at the same
+    memory size; (c) MAME's IIci with NetBSD as ground truth (slow).  The
+    trigger: X with clients, then `halt` from X (mass SIGKILL exits).
+    ddb `ps` (screenshots 20261117_205409/205417): the exiting process WAS
+    THE X SERVER (pid 1195, state 7); only halt, init, X and one zombie
+    left - the other pmap ($90DF10) with a mapping of the shared page most
+    likely belonged to a process already gone (its page tables freed, the
+    pv record surviving).  NEW SUSPECT, IIci-specific: the screen is in
+    MAIN RAM (bank A, fetched by the RBV), where the IIcx's is on its card;
+    X maps the frame buffer and draws all session - if NetBSD's and the
+    core's ideas of where it sits disagree, X overwrites kernel pages
+    (page tables, pv records), found broken at the mass exit.  (dmesg:
+    "intvid0 at obio0 @ 0", "framebuffer at 0x3a4c000" - to read: a VA or
+    a physical address, and what the RBV / MDU fetch.)  THE IIcx RUN
+    (same X + halt; no card, no bank B, no frame buffer in RAM) is the most
+    informative next test; then card None on the IIci.
+    THE FRAME-BUFFER SUSPECT, CHECKED AGAINST NetBSD's SOURCE (2026-11-17,
+    grf_obio.c trunk, pmap_bootstrap.c netbsd-11): "intvid0 ... @ 0" prints
+    mac68k_video.mv_phys = the frame buffer's PHYSICAL address from the
+    Booter = 0 - where our RBV / MDU fetch (bank A from 0): core and NetBSD
+    AGREE.  NetBSD reserves no RAM for it explicitly (only msgbuf + 1 / 8
+    pages at the top of the last range); the RAM ranges come from the Mac's
+    own MMU tables (get_mapping - NOT YET READ), built on our core by the
+    real IIci ROM, which do not map the screen as RAM.  "framebuffer at
+    0x3a4c000" is genfb's (sys/dev), almost certainly a kernel VA.  So the
+    suspect is UNLIKELY, not ruled out.  If the IIcx run is clean: read
+    get_mapping (machdep.c) - it may also explain "total memory = 16384 KB"
+    beside "avail memory = 27000 KB".
+    THE IIcx RUN (Daniel, 2026-11-17 ~22:00; 32 MB, 1-bit, X with clients then
+    `halt` - the IIci's trigger exactly): NetBSD HALTS CLEANLY.  IIci 2 of 2 panics, IIcx 0 of 1: the
+    cause is very likely IIci-only - the cache card, bank B, the frame
+    buffer in RAM (now unlikely) or the KCLK wrapper.  NEXT: the IIci, 32 MB,
+    CACHE CARD NONE, the same trigger.
+    The IIcx's top just before its halt (20261117_214043): up 29 min, load
+    2.6, 0 % idle, X 36 MB, ctwm, xterm, xclock, xeyes AND makemandb (5:08
+    of CPU), swap 24 MB used (the IIci panicked at 17) - MORE paging and
+    more to tear down than the IIci's, and clean: the IIci core is the cause.
+    WHAT IS LEFT (the IIcx shares the kernel, MMU and caches - their own
+    logic is very unlikely): the IIci's KCLK wrapper (bus starts/ends,
+    posted writes, burst fills, the MMU walker's path - it reads and writes
+    the very page tables found broken), the cache card, bank B, and the thin
+    timing of cache6 / cache7's CPU -> wrapper cone (cache6 -0.036 ns;
+    cache7 +0.133).  ORDER OF TESTS (Daniel, later): (1) IIci, 32 MB, card
+    NONE, X + clients + halt; (2) the timing-closed build (cache10) with the
+    card; (3) benches on the walker's path under KCLK and bank B.
+    TEST (1) DONE (Daniel, 2026-11-17 23:41, cache7, 32 MB, CARD NONE, 8-bit;
+    top before: swap 17 MB, as panic 1): THE SAME PANIC - THE CARD IS CLEARED.
+    pid 1239 = X; pmap_remove_mapping(pmap $90DF7C, va $5F8A000, pte
+    $10A0BF14) + $20, uvm_fault(kernel_map, $10A0A000) -> 0xe, code
+    $4020145.  PANIC 1 HAD THE IDENTICAL va $5F8A000 AND pte $10A0BF14
+    (panic 2: $5EBE000 / $10A0BD7C): one particular mapping in X's address
+    space each time - not random corruption (bank B or a lost write would
+    not land on the same address twice).  LEADING SUSPECT: X's FRAME-BUFFER
+    MAPPING - the IIci's screen is main RAM (bank A from 0), NetBSD reserves
+    none of it explicitly; if those pages are also ordinary managed RAM, a
+    page can be X's screen mapping and a freed anon at once, and the mass
+    exit trips over the stale pv record.  The IIcx's screen is on its card:
+    clean.  If so, a real IIci would panic too (a NetBSD bug).  CHEAP TEST
+    (no crash): with X up, `pmap $(pgrep -x X) | grep -i 5f8` - is
+    $5F8A000 the frame buffer (a device mapping, ~300 KB at 8 bits)?  Also
+    in this boot's log: "timecounter went backwards" once at 373 s - the
+    time source jumping back (a VIA timer read?) - a separate look.
+    THE pmap CHECK (Daniel, 2026-11-18 00:18, cache7, card on; X = pid 1319,
+    37,120 KB; screenshot 20261118_001807): $5F8A000 lies in 05EA6000, a
+    1,008 KB [ anon ] read/write region (to $5FA2000; panic 2's $5EBE000
+    too) - ORDINARY ANONYMOUS MEMORY, NOT THE FRAME BUFFER: that suspect is
+    OUT.  The stale pv record was in ANOTHER pmap at X's own address - a
+    child forked from X (xkbcomp at X's start, say) sharing X's anon pages;
+    at its exit one mapping record of a shared page survived, and X's exit
+    tripped over it.  Deterministic (the same address twice), IIci-only.
+    NEW LEADING SUSPECT: THE IIci's BURST FILLS (BURST=1; the SE/30 and IIcx
+    never burst).  NetBSD reads page tables through the 68030's data cache
+    when tearing a process down; a write landing in a line while a burst is
+    still filling it, overwritten by the burst's older long, leaves a stale
+    PTE in the cache - NetBSD then skips a mapping it believes gone and its
+    pv record survives.  A hypothesis that fits every observation.  TESTS:
+    (a) a bench sweep - writes (posted, every size and lane) into a line at
+    every clock of its burst fill, the cache's contents checked against
+    memory after; (b) on the board, an IIci build with BURST=0, the same
+    trigger.  Also still open: bank B, the KCLK walker path.
+    PANIC 4 (Daniel, 2026-11-18 00:21, the same session, card on): QUITTING X
+    ALONE, no halt - pid 1319 (X), pmap_remove_mapping, pte $10A0BF30,
+    va $5F98000 (inside the same 1,008 KB anon region $5EA6000-$5FA2000),
+    uvm_fault(kernel_map, $10A0A000) -> 0xe.  THE TRIGGER IS X's OWN
+    TEARDOWN, not the mass exit (halt only ended X).  Simplest reproduction:
+    start X with clients, quit X.
+    THE CAUSE, VERY LIKELY (2026-11-18, read from NetBSD's source; NOT YET
+    PROVEN ON THE BOARD): A NetBSD KERNEL BUG, NOT X AND NOT THE CORE.
+    sys/arch/m68k/m68k/pmap_motorola.c (netbsd-11, 1.89), pmap_enter:
+    "opa = pmap_pte_pa(pte); ... if (opa == pa) { wiring change ... goto
+    validate; }" - opa is read WITHOUT testing PG_V, and an empty entry
+    reads 0.  Entering PHYSICAL PAGE 0 into an empty slot therefore takes
+    the same-page path: the pte is written valid but pmap_ptpage_addref is
+    skipped.  The IIci's frame buffer is at physical 0 (intvid0 @ 0) and X
+    mmaps it.  At X's teardown pmap_remove_mapping's delref for that page
+    leaves the page-table page's count one short: it reaches 0 with one
+    valid mapping left, the PT page is freed and its STE invalidated,
+    pmap_remove skips the rest of the segment (!pmap_ste_v), the last
+    mapping's pv entry survives, and uvm_anfree -> pmap_page_protect ->
+    pmap_remove_mapping (no validity check outside DEBUG) reads the pte in
+    the freed PT page: the MMU fault.  IT FITS EVERYTHING: IIci only (the
+    IIcx's and SE/30's frame buffers are not at physical 0), X only, the
+    card irrelevant, ONE specific va each time (the last mapping left), and
+    the addresses: NetBSD's pages are 8 KB (the kernel's code: va >> 13),
+    pte = pm_ptab + (va >> 13) * 4 with pm_ptab $10A00000 gives $10A0BF14 /
+    $10A0BD7C / $10A0BF30 for the three vas exactly, all in the PT page at
+    $10A0A000 (X's $05xxxxxx).  A real IIci with bank A fitted should do
+    the same.  THE BURST-FILL SUSPECT IS OUT by reading tg68k.v: no take and
+    no cache hit while s == 6, so nothing overtakes a fill.  (User PT pages
+    are not cache-inhibited on a 68030 in this pmap; coherence rests on
+    TBIS / TBIA clearing the data cache - recalled from locore, not
+    re-read.)
+    THE PATCHED KERNEL (Daniel: "Please patch the kernel ... Base it on the
+    already patched kernel"): C:/temp/Mac/netbsd-WSFBSBC-nopoke-mono-pa0
+    (md5 2c8ae8be1ce531991a848088fa0e783c; .gz beside it) on
+    C:/temp/Mac/NetBSD-WSFBPA0.iso (file WSFBPA0.GZ), made by
+    tools/iso/netbsd_patch_pa0.py from the nopoke-mono kernel: 21 bytes in
+    pmap_enter ($261B0-$261C9: opa compared as frame | PG_V, so the
+    same-page path needs a VALID old entry; $26228: "old entry valid", not
+    "opa != 0", decides the removal), in place.  Every other case takes its
+    old path, so the IIcx and SE/30 are unaffected.  Checked by
+    disassembly, not booted.  THE TEST: IIci, 32 MB, this kernel, X with a
+    client or two, quit X - a clean exit is the proof; then this issue
+    closes as NetBSD's and a fourth draft goes into netbsd_pr_drafts.md.
+    PROVEN ON THE BOARD (Daniel, 2026-11-18 ~10:45, the IIci, the pa0
+    kernel): "X quit cleanly" - where the unpatched kernel panicked in 4
+    runs of 4.  THE CAUSE IS NetBSD's pmap_enter AND PHYSICAL PAGE 0; THE
+    CORE IS CLEARED.  (One run; the core build it ran on to be noted.)
+    Left: the PR draft, Daniel's call whether to file.
+    TESTS (each ~30 min - boot, X, shut down from X; Daniel, another time):
+    (1) 32 MB, CACHE CARD NONE, `sysctl -w ddb.onpanic=1` after boot; if it
+    panics: at db>, `dmesg 60`, `show registers`, `bt` (screenshots);
+    clean over a few tries -> the card.  (2) A/UX at 32 MB, a heavy session
+    (bank B under another OS).  (3) a Mac RAM test at 32 MB (TechTool or
+    Apple's diagnostics).  Benches meanwhile, if a lead appears: the card
+    against walker reads / descriptor writes; bank B's addressing in
+    iici_mdu.v / iici_sdram.v.
+
 **THE BUG-CLASS SCANS (Daniel, 2026-10-18: "I'd rather scan now than meet
 some sporadic intermittent bug in six months time"; both cores' next test
 versions wait for them, then the forum, then MiSTer-devel):**
@@ -23885,6 +24087,22 @@ strike what is done).** Each on a scratch copy of the image unless noted.
     - the OSD shows 8/16 MB, both boot as before; with a 64 MB module - the
     OSD shows 8/16/32 MB, 32 MB gives 32,768K. Before the release that
     carries FUTURE ADDITIONS 5.
+18. **The rotated Portrait Display at 1 and 2 bpp, and Norton on rot2**
+    (2026-11-19, FUTURE ADDITIONS 18, block "THE ROTATED PORTRAIT DISPLAY";
+    Daniel: when his rotating stand comes): output_files/MacIIci_rot2.rbf,
+    Portrait rotated at 1 and 2 bpp (4 bpp, anticlockwise, live switching
+    and 640 x 480 already checked); a quick Norton against cache14's
+    0.990 / 1.03 / 0.924. Before the IIci's release.
+    1 AND 2 bpp DONE on rot4 (Daniel, 2026-11-19); the Norton run left
+    (now on rot4, the candidate) - IN THE 13" MODE, 256 colours, as usual
+    (Daniel, 2026-11-19): no reference exists for a rotated picture, and
+    the rotator only taps the RBV's finished output into DDR - the Mac's
+    side (CPU, its RAM, the RBV's reads) is the same rotated or not.  Does
+    not need the stand.
+    DONE 2026-11-19 16:06 (Daniel, rot4, 13", 256 colours, real IIci =
+    1.00): CPU 0.988, video 1.02, FPU 0.925 (cache14 0.990 / 1.03 / 0.924)
+    - the same.  Detail as before: BMove/M 1.10, CopyBits L 1.14, DrawText
+    0.891, Sort 0.919, Instruction 0.933.  ITEM 18 CLOSED.
 
 **END OF SESSION 2026-10-04 (12:30) - READ THIS TO RESUME.** Branch `dev`
 at the commit after this one, tree clean, 65 commits since `903df2c`
@@ -27699,6 +27917,3079 @@ decides otherwise. The first step, before any design: one test compile
 proving the kernel closes timing at the clk_sys a paced 25 MHz 68030 needs
 (today 31.3344 MHz with a 16 MHz enable). Proposed: the work on a branch
 `iici` from dev, as the IIcx had.
+
+**IIci TIMING TEST 1 (2026-11-11, Daniel's go-ahead; branch `iici`, 71b67aa).**
+A paced 25 MHz 68030 on our grid (two clk_sys per CPU clock, k_clkena =
+phi1) needs clk_sys = 50 MHz, 20 ns.
+- *Before (the 2026-11-08 SE/30 fit, STA only):* the kernel's own cone is
+  ~30.3 ns at the slow 100C corner, so a frequency-only build misses by
+  ~10.4 ns; kernel -> cache/FPU ~27 ns, -> ASC/SWIM/SCC ~25-26 ns.
+- *The test:* MacSE30.sdc only (PLL and SDRAM crossings unchanged): every
+  clk_sys path into emu:emu (the SDRAM controller excepted) held to 20 ns;
+  the kernel's own paths and the FPU APU's to 40 ns (they move only on
+  the every-other-clock enable; the max delay overrides the APU's
+  multicycle, so it is restated). On the old placement the APU's own path
+  was ~50 ns (-9.7 at 40).
+- *Result (SE/30 revision, 42 min, 40,411 ALMs / 96 %, 363 M10K):* fast
+  corners MET (design setup +2.0 / +2.4); slow corners NOT MET, -9.508
+  (100C) / -9.707 (-40C), 3,715 clk_sys endpoints. The kernel's own paths
+  and the APU closed inside 40 ns. 3,339 of the failures start at ONE
+  register, the pace's r_ea_h (rtl/tg68k/tg68k.v ~516): r_ea_h -> p_ov_ea
+  -> p_budget -> p_due -> p_go -> pace_stall -> k_internal -> k_clkena ->
+  every kernel register's enable (-9.5 into the kernel, -7.7 ALU, -6.8
+  PMMU). The rest: dsack_r -> kernel -4.5, cache -> kernel -4.1, and
+  kernel -> SWIM/cache/FPU/SCC/ASC within -1.6 to -0.07.
+- *Reading:* the 25 MHz kernel is reachable. The blocker is the pace's
+  budget arithmetic in the enable cone, an RTL fix (register the budget
+  and p_due a clock ahead; the decoder's answer is already registered two
+  clocks before the earliest decision), then dsack_r and the cache-hit
+  paths into the enable (~4.5 ns), then the ~1.6 ns tail. The SDRAM side
+  (3 x 50 = 150 MHz exceeds the CL2 controller and its capture) is a
+  separate IIci design question. Logs: output_files/sta_corners_MacSE30_iici_t20.log,
+  build_20261111_184855.log.
+- *CORRECTION, same evening (full paths read before any RTL change):* the
+  pace is only the first third of the worst path. r_ea_h reaches
+  pace_stall at 15.0 ns, then k_beat_valid -> the kernel's clkena_lw ->
+  memaddr_a -> the register file -> ALU -> OP1out: 17 ns INSIDE the kernel
+  from its step enable. dsack_r -> room/n -> trapmake -> setstate is the
+  same shape (-4.5), and the cache's data -> k_din -> fetch_lane ->
+  data_read -> v_regfile is 24.5 ns from the cache register. The kernel
+  uses its inputs (clkena, beat_valid, dsack, din) deep in its own
+  combinational cones, and a wrapper register launched at a phi2 edge
+  meets them at the next phi1 edge: one 20 ns clock, of which those cones
+  take 17-20. Registering p_due alone gains ~9 ns and leaves ~-4.5. The
+  real job is the kernel's input boundary: either its inputs launched at
+  the phi1 edge (stable the whole CPU clock, a true 40 ns two-clock path;
+  costs an acknowledge one clk_sys earlier in the wrapper's S-state
+  pipeline, to keep bus timing) or the kernel's input cones registered
+  (a kernel change: the CPU-change batching rule and its sweep chain).
+  Daniel's decision; no RTL changed.
+- *Daniel chose the wrapper (2026-11-11).* DESIGN (not built):
+  The rule: every wrapper register the kernel reads (its clkena and
+  beat_valid terms, din, dsack, berr, the hit select) changes only at a
+  phi1 edge, and the kernel's step at phi1 edge P is fixed by edge P-2.
+  Then one SDC multicycle (2, from those registers to the kernel) is true
+  by construction and the kernel's 17-20 ns input cones get 40 ns. The
+  kernel is untouched. Kernel -> wrapper stays one clock (worst -1.6 ns
+  after the test fit, a placement matter).
+  Per handover:
+  1. A bus cycle's end (reads and waited writes, the bulk): today din,
+     dsack and ack_pending are latched at S5 (the phi2 edge ending S4) and
+     the kernel steps at the next phi1. New: latch at the phi1 edge one
+     clk before (s 4 -> 5, the middle of S4); the kernel still steps at
+     the same edge, so the bus timing does not move. Valid only if every
+     port's data, DSACK and BERR are already final there. CHECKED: by
+     construction every port registers its data on the clock it asserts
+     DSACK (GLUE's memory din_r and device dev_q with `done`; the FPU's
+     dout with its dsack; the NuChip's rdata with S_ACK; the SE/30 card's
+     cpu_q every C16M from a fixed address), and GLUE's timeout BERR is
+     masked by `done`. And by bench: sim/machine +define+EARLYMON
+     (VLOGARGS) compares the early and the S5 values on every
+     acknowledged read - SE/30 and IIcx boots, 2,980 reads each, 0
+     differences in data, DSACK or BERR. The S5 credits of the pace move
+     to the same edge.
+  2. A bus error seen in the wait states (s == 3, a phi2 edge, as the
+     68030 samples it): cannot be a clock earlier without sampling early.
+     Proposed: the kernel takes it one CPU clock later (rare; an
+     exception's start, invisible to benchmarks).
+  3. A cache hit (decided at the phi2 edge after the kernel's request,
+     answered at the next phi1): the cache's M10K reads the address at
+     that phi2 edge, so its data reaches the kernel in one clock (the
+     -4.1 path). Either a hit costs one more CPU clock (cached code
+     slower - against Norton's 2 %, to measure), or the two 256-byte
+     caches move to MLAB with an asynchronous read (hit and data a
+     function of the kernel's address, launched at the phi1 edge: two
+     clocks; ~100-200 ALMs, M10K freed). Recommended: MLAB.
+  4. A posted write's early acknowledge (post_ack, set at the S1 take, a
+     phi2 edge): same shape as the hit; it depends on s and post, which
+     change at phi2 edges. Either one more CPU clock per posted write
+     (RAM writes slower - to measure), or the S1 decision made from
+     phi1-launched terms only. Open.
+  5. The pace: p_due registered at phi1 edges from the credits of item 1;
+     needs the kernel never to reach a decode beat at the first phi1 after
+     a release (the r_* decoder is settled one phi1 later) - the code
+     says so ("settled two clocks before the earliest next decision"),
+     to assert in the benches.
+  6. The walker's w_ack/w_data: already set at phi1 edges.
+  The cost to judge is items 2-4's clocks; the benches that measure them:
+  sim/system timetest (the UM's windows) and Norton on the board.
+  Order proposed: items 1, 5, 6 and the SDC first (no timing change by
+  design; benches must show identical release clocks), then a test
+  compile, then 3 and 4 with their measurements.
+  Daniel 2026-11-11: go ahead; cache hits by MLAB (item 3) accepted.
+- *STOPPED BEFORE RTL, same evening: the two-clock premise is only partly
+  true.* The design (and timing test 1's "the kernel's own paths fit 40
+  ns") assumed every kernel register moves only on clkena. Not so: of the
+  kernel's clocked processes about 19 of 33 are not gated by clkena in
+  their first lines, all 6 of TG68K_PMMU_030's run every clk (the walker,
+  the fast set, the register edge detectors), and 1 of the ALU's 5 (a
+  first-lines scan; deeper gating not yet read). A multicycle to or from
+  those registers is false, and test 1's 40 ns kernel -> kernel figure
+  includes such paths, so it is optimistic by an unknown amount (before
+  the test: 2,631 kernel -> kernel, 2,590 PMMU -> PMMU, 431 kernel ->
+  PMMU and 73 PMMU -> kernel endpoints over ~19.5 ns at 31.9 MHz).
+  Two ways on, Daniel's choice:
+  (A) Audit: classify every kernel/PMMU/ALU register as stepped-only or
+      every-clock, constrain each class exactly, and shorten the
+      every-clock paths over 20 ns (kernel changes). Exact, but large,
+      and a wrong entry is silent corruption on the board; every later
+      kernel edit must keep the lists true.
+  (B) The kernel on its own clock at half clk_sys (25 MHz, the same PLL,
+      phase-aligned): every kernel/PMMU path is 40 ns exactly with no
+      lists; the wrapper's crossings (its own code) carry the multicycles,
+      by stage 1's rule. But the every-clock logic (PMMU walker, fast set,
+      edge detectors) then runs one step per CPU clock instead of two - a
+      CPU behaviour change, so the batching rule and the regression
+      (~9 h) apply, plus timetest and Norton for the walker's speed.
+  Recommended: (B) - timing exact by construction, behaviour checked by
+  the tests that exist. No RTL changed; the EARLYMON result stands for
+  either.
+- *Daniel chose (B), 2026-11-11.* Built as an option (3414fb9): tg68k.v
+  and se30_machine.v parameter KCLK (default 0 = the released logic; the
+  one changed line folds to a constant), port clk_k; the kernel's clock
+  and clkena by generate; w_ack held to the phi1 edge under KCLK.
+  MacSE30.sv/pll: SE30_KCLK (test only) = PLL 50 / 150 / 25 MHz (clk_k on
+  output 5), phi from clk_k (tk toggled on clk_k, copied on clk_sys:
+  phi2 = they differ). sim/machine KCLK=1 (run.sh): the SE/30 and IIcx
+  boots give the same 80 result lines as today's, KCLK=0 unchanged (the
+  boot does no table walk - the regression is still owed). SDC: output 5
+  asynchronous only at the card's period (< 35 ns), so clk_k is timed as
+  a related clock. TEST COMPILE 2 (SE30_KCLK, real 50/25 clocks) started
+  21:13.
+  RESULT: NO FIT (41 min; quartus exit 3, Error 11802 after routing
+  congestion, Warning 16618). Placement succeeded, 41,019 ALMs (98 %), 358
+  M10K; the router's average interconnect use 55 % (peak 89 %) against
+  43-45 % (68-70 %) on the 2026-11-08 and test-1 fits; hold padding about
+  the same (8e3 ns against 7e3; JTAG's tck 4.7e3 of it, clk_sys 2.9e3,
+  clk_k -> clk_sys 1.9e3). The build carried the dev qsf's probe deck
+  (USE_DBG_PROBES) - ~2,000+ ALMs and its JTAG hold padding that no IIci
+  build would ship. Next: the same test without the deck (release-like),
+  ~45 min, Daniel's go-ahead (over 30 min). Logs: build_20261111_211322.log.
+  TEST COMPILE 3 (Daniel's go-ahead; SE30_KCLK, the deck out): 38 min,
+  ROUTED, 38,593 ALMs (92 %), 358 M10K, router 43 % (peak 78 %), hold
+  padding 2e3 ns. Slow 100C, per clock pair (clk_sys 50, clk_k 25, clk_mem
+  150):
+  - clk_k -> clk_k (the whole kernel, PMMU and ALU, every-clock logic
+    included): MET, +5.683 ns at 40 ns. WAY B HOLDS: the CPU itself runs
+    at 25 MHz on this device.
+  - clk_sys -> clk_k: -6.809, 3,113 endpoints: r_ea_h (the pace) -6.8 and
+    dsack_r -5.6 into the kernel, the cache -1.1 - exactly stage 1's
+    items 1 and 5 (latch at the phi1 edge, p_due registered there, then
+    a multicycle).
+  - clk_k -> clk_sys: -4.292, 4,654 endpoints: the kernel's outputs into
+    the cache (-4.3), the FPU (-3.9), din_r, SWIM, SCC, ASC, SCSI, VIAs,
+    GLUE, video (-0.8). STA sees the address/data/FC/SIZ cone reach every
+    device register in one clk_sys; the bus holds them for clocks before
+    any strobe. NEW stage-1 item 7: register the kernel's bus outputs in
+    the wrapper (the 68030's own S0/S1 timing has the address valid a
+    half clock before AS*), so the devices see wrapper registers.
+  - clk_k -> clk_mem: -13.0, the kernel's write data into the SDRAM
+    controller's xs_wdata - the xs_ multicycle names clk_sys as its
+    source; item 7's registers make it clk_sys again.
+  - clk_sys -> clk_sys: -0.929, 13 endpoints inside the FPU. clk_mem
+    internal (-3.1) is the undesigned 150 MHz SDRAM, not this test's.
+  Log: output_files/sta_corners_MacSE30_iici_kclk2.log.
+- *REPOSITORY LAYOUT (Daniel, 2026-11-11: "same repo").* The IIci stays in
+  this repository, but where it differs it gets files of its own:
+  MacIIci.qpf/.qsf/.sv, an iici_machine.v, its MDU, RBV and SDRAM
+  controller variant (50 MHz clk_sys cannot take the 3 x clk_mem; likely
+  2 x). Shared modules (CPU, FPU, VIA1, SCC, SCSI, SWIM, ASC, ADB/RTC,
+  floppy, CD-ROM) are used unchanged or changed only through parameters
+  whose defaults keep the released behaviour. A change to a shared file
+  merges only after an identical-build check on the SE/30 and the IIcx
+  (same ALMs, same timing) and their benches. Not in se30_machine.v or
+  MacSE30.sv as switches beyond the test build's.
+- *THE CACHE CARD IN THE FIRST IIci RELEASE (Daniel, 2026-11-11), an OSD
+  option, on/off.* Apple's 32 KB IIci Cache Card on the 120-pin cache
+  connector (Guide 2e ch. 5 pp. 223-227, Table 5-8): CACHE inhibits the
+  MDU; a hit is 2 clocks; a miss asserts BERR + HALT (the 68030's retry)
+  and costs 7 more clocks, the card filling as the CPU rereads from RAM
+  (burst 5-2-2-2); writes go to RAM, the card updating or invalidating;
+  enable/disable/flush by RBV VIA2 PB bits via HWPriv selectors 4-6;
+  registers and test space $52000000-$52FFFFFF, 32-bit map only. Built
+  in the IIci's memory logic, not as a bus retry: a miss is answered 7
+  clocks later with RAM's data - the same timing and result, no CPU
+  change. ~30 M10K (32 KB data + tags), from the freed Toby VRAM and IIcx
+  ROM. IIci only: the IIcx has no cache connector. Norton's reference
+  IIci figures (and whether its machine had the card) are wanted from
+  Daniel as the target.
+- *NORTON'S REFERENCE IIci (Daniel, 2026-11-11) - the IIci's target:*
+
+  | test | IIci | IIcx (ref) | ratio | SE/30 (ref) |
+  |---|---|---|---|---|
+  | Overall | 11.3 | 7.98 | 1.42 | 8.27 |
+  | CPU | 9.95 | 7.14 | 1.39 | 7.13 |
+  | Video | 25.4 | 14.8 | 1.72 | 26.9 |
+  | FPU | 2.7 | 1.74 | 1.55 | 1.74 |
+  | Disk | 104 | 93.1 | 1.12 | 96.5 |
+
+  The clock ratio is 25 / 15.6672 = 1.60. FPU 1.55 is near it (compute-
+  bound, the 68882 at 25 MHz). CPU 1.39 is well under it: the IIci's
+  memory costs more clocks per access than the IIcx's (the MDU's wait
+  states, the RBV's screen refresh in bank A) - the figure the MDU's
+  timing must reproduce. It also suggests no cache card in Norton's
+  machine (Low End Mac's Speedometer: IIci CPU 0.38 / IIcx 0.26 = 1.46,
+  with the card 0.40 = 1.54) - to confirm from Norton's own description
+  if it gives one. Video 25.4 = built-in video on the processor bus, no
+  NuBus (the SE/30's built-in 26.9; the IIcx's NuBus card 14.8). The
+  completion yardstick (within ~2 %) applies to the IIci as Norton's
+  reference machine was set up (below).
+  NORTON'S REFERENCE MACHINE, from its own Info window (Daniel's
+  screenshot, C:/temp/Mac/Screenshots/20261111_231825-screen.png; System
+  Info 3.0, 6/22/94): "Has 128K cache card"; built-in video, 640 x 480,
+  8 bit; 68030 @ 25 MHz, 68882; 32-bit; VM off; Modern Memory Manager off;
+  disk (RAM) cache 128 K; AppleTalk inactive. Its notes: "performance on
+  all benchmarks is significantly poorer than when using 1 bit video",
+  and the depth of built-in video "can affect all test results on some
+  machines, not just video tests". So: (1) the target is a IIci WITH a
+  128 KB card (larger than Apple's 32 KB; the Guide's timing - hit 2
+  clocks, miss +7 - is its "typical cache card"'s, capacity aside);
+  (2) CPU 9.95 = 1.39x the IIcx even with the card - the 8-bit RBV
+  refresh's memory cost is large and must be modelled, depth-dependent;
+  (3) M10K: a 128 KB card is ~105 M10K + tags; with the screen also in
+  block RAM (~300) it exceeds 553, so the RBV scans its screen from
+  SDRAM, as the real IIci reads bank A. The cache-card OSD option gets a
+  size (32 KB Apple / 128 KB, the reference's) - CONFIRMED by Daniel
+  2026-11-11: OSD Off / 32 KB / 128 KB, one design, the size a setting.
+- *STAGE 1 DESIGN (2026-11-12, before RTL; Daniel: "go ahead with stage
+  one").* Under KCLK only (KCLK = 0 keeps today's logic token for token).
+  Notation: P(n) = a phi1 edge = a clk_k edge, where the kernel steps;
+  Q(n) = the phi2 edge after it. Today the kernel at P(n+1) reads wrapper
+  state as it stands after Q(n); the registers set at Q(n) give it 20 ns,
+  and its own input cones take 17-20.
+  THE RULE, by construction instead of by SDC: every wrapper register in
+  a kernel input's cone is clocked by clk_k itself ("kk_" registers,
+  written at P(n) with the value the old logic would hold after Q(n)), or
+  is a kernel output. clk_k -> clk_k is 40 ns with no multicycle and no
+  register list (the plan's "SDC multicycles" become unnecessary). What
+  the wrapper must decide from the kernel's request made at P(n) - a cache
+  hit, a posted write's early acknowledge, a walker cycle taken - is
+  combinational from kernel outputs and kk_ registers only.
+  The prediction, per kernel input (cycle states as today; s 2 -> 3 and
+  4 -> 5 happen at P, everything else at Q):
+  (1) cycle end: kk_cyc/kk_din/kk_dsack at P(n) when s == 4 (S5 follows at
+      Q(n)): cpu_din, dsack_n - final there by EARLYMON. A coprocessor
+      cycle with no chip (cp_local, not IACK; ended at its first S3) is
+      known when s == 2: acknowledged with BERR on the same clock as today.
+  (2) BERR in the wait states (seen at Q(n), s == 3): cannot be known at
+      P(n). New states 6 and 7 replay S4/S5 for it one CPU clock later:
+      AS*/DS* still negate at Q(n) (the bus sees today's cycle), s = 6;
+      P: 6 -> 7 (the kk_ registers take it, as s == 4 does); Q: 7 -> 0 with
+      ack_pending/ack_berr as S5 sets them. No fill, no pace credit (as
+      today: those cycles never reach S5). The kernel takes the bus error
+      one CPU clock later, and the next cycle starts one later. A posted
+      beat's BERR in S3 (unreachable) likewise.
+  (3) the caches: on clk_k entirely - tags, valid bits and data, the data
+      in MLAB with an asynchronous read (Daniel approved), so a hit and
+      its long are functions of the kernel's address. The fill moves to
+      P(n) (s == 4, the same data by EARLYMON); a data write's update from
+      its S1 take at Q(n) to P(n+1) (the kernel has not moved; no lookup
+      in between depends on it - the request is the write); the CACR
+      clears apply at P edges, so a lookup at Q(n) still sees what it does
+      today. CDIS* through a clk_k register: VIA2 writes its port at least
+      two C16M clocks before that cycle's DSACK reaches the kernel.
+  (4) a hit or a posted write is decided as today at Q(n); for the kernel
+      the same terms combinationally: after P(n) ack_pending, hit_ack and
+      post_ack are always 0, so hit = any_hit && !stall && (post || s == 0)
+      and the take = s == 0 && !post && !any_hit && request && !stall, with
+      s == 0, post, walk and w_ack as kk_ copies of their values in
+      [P(n), Q(n)). No extra clock for a hit or a posted write.
+  (5) the pace: today a Q(n) decision (hit, take) and the P(n+1) decision
+      (an internal decode beat, the release) see different things - r_*
+      registered every clk are the old instruction's at Q(n) after a
+      release at P(n) and the new one's at P(n+1); r_taken compares the
+      kernel's opcode address AFTER P(n); and a posted beat's S5 credit
+      lands at Q(n), between the two. So: the decoder reads the opcode p_op
+      will hold after P (k_opcode on a release), its r_* are clk_k
+      registers; kk_pgo_q (for Q) from the r_* before P, the tail and
+      credits after P (a release's reset applied); kk_pgo_p (for P(n+1))
+      from the decoder's answer after P, the tail and credits after Q (a
+      posted beat's credit added, its clocks precomputed a clk ahead), in
+      two registers - branch taken and not - picked by comparing the
+      kernel's opcode address with a registered fall-through address.
+      FIRST VERSION WRONG (found by its own assertion, 2026-11-12): it
+      assumed no decode beat on the first phi1 after a release the kernel
+      steps out of; the boot does it 212 times in 2,096 releases.
+  (6) BERR held, the walker: kk_ copies of berr_hold and of ack_berr &&
+      walk as they will be after Q(n); w_ack and w_data on clk_k (already
+      phi1-only). PMMU fault force-release: its terms predicted the same
+      way, less a walker cycle taken at Q(n) (combinational).
+  Not in stage 1, a question for Daniel: (7) the bus outputs. The memory
+  controller starts on ECS in S0 (mem_start = ecs && mem_early) from the
+  kernel's address in the same clk, so registering the address before the
+  devices costs every RAM access a clk unless the start moves - an IIci
+  memory design question. Test compile 4 measures the rest without it.
+  CHECK: sim/machine KTRACE logs every kernel input at every phi1 edge
+  (go, beat_valid, din, dsack, BERR, the walker's) and every release; the
+  KCLK = 1 boot must match HEAD's KCLK = 0 trace line for line on both
+  machines; KCLK = 0 must match HEAD's KCLK = 0 trace. (HEAD's own KCLK =
+  0 and 1 traces already match each other.) The boot has ONE bus error in
+  the wait states ($58000000), which item 2 delays a CPU clock, and after
+  it every VIA access lands on another E phase: so the KCLK = 1 reference
+  is sim/machine/ref_tg68k_berrlate.v - HEAD's wrapper with only that
+  delay (run.sh TG68K=...), compared by sim/machine/ktrace_cmp.py (the
+  clock index dropped). sim/system gets the same (KCLK, TAG, TG68K,
+  CACHE030, RUNS in run.sh) for the caches, BERR tests and timetest.
+  RESULTS (2026-11-12, stage 1 built: tg68k.v, se30_cache030.v ASYNC):
+  sim/machine, both machines: new KCLK = 0 = HEAD KCLK = 0 (23,174 /
+  23,009 lines, 0 hunks); new KCLK = 1 = the reference (0 hunks); all
+  PASS. sim/system, ten programs (all but timetest; 20 min): HEAD files
+  KCLK = 0 = new KCLK = 0, and reference = new KCLK = 1, 0 hunks in every
+  program (cachetest 17,083 lines, vramtest 84,811, berrtest's two
+  handshake BERRs included); all PASS. NOT YET RUN: timetest (~15 min a
+  pass, two passes), and no bench here walks a table under KCLK (the
+  walker's kk_ path is unexercised: sim/cpfpu mmu would, its tb has no
+  KCLK yet); test compile 4.
+  TIMETEST (Daniel: "yes, both"): the reference at KCLK = 0 is the wrong
+  reference for a table walk - at KCLK = 0 the walker steps every clk, at
+  KCLK = 1 at phi1 only (way B's own cost, not stage 1's: identical to
+  line 204,195, the first walk, F028 at $12F0, then 24 clocks against 19).
+  Reference at KCLK = 1 = new KCLK = 1: 431,556 lines, 0 hunks, walks
+  included; PASS (chime 1.04 s, SCSI 2.98 / 2.89 MB/s, same as the
+  reference). The walker's kk_ path is covered by this.
+  TEST COMPILE 4 (SE30_KCLK, the deck out; 58 min): ROUTED, 39,597 ALMs
+  (94 %; +1,004 on compile 3), caches inferred as MLAB (altdpram lutram).
+  TIMING WORSE: -23.6 ns. Slow 100C per clock pair (compile 3 in brackets):
+  - clk_sys -> clk_k -6.2 (-6.8), but 13 endpoints (3,113): the pace's
+    p_rel (clk_sys) into kk_pgo_pt/pn -6.2; MLAB write inputs -1.3;
+    VIA ifr -> kernel -0.3. Item 1 worked; the pace's next-P budget not.
+  - clk_k -> clk_k -3.9 (+5.7): kernel output cone (address -> PMMU
+    fast_xlat -> busy -> busstate, ~14.5 ns) -> the wrapper's kc_ terms
+    (kc_zs/kc_take -> k_clkena_in, ~6 ns) -> the kernel's input cone
+    (fetch_room -> lanes -> data_read -> regfile, ~22 ns) in one 40 ns
+    clock. The kc_ "combinational at P" rule makes a kernel-out ->
+    wrapper -> kernel-in round trip; it does not fit.
+  - clk_k -> clk_sys -14.1 (-4.3), clk_k -> clk_mem -23.6 (-13.0): the
+    same kc_ terms now sit inside the kernel's output cone too (kc_take ->
+    kernel room -> ALU -> outputs -> SCC/SWIM/SDRAM xs_wdata).
+  - DEFECT: a 98-node combinational loop: kc_hit -> k_dsack (00 on a hit)
+    -> kernel port_room -> beat_n -> memmaskmux(3) -> moves_fc_override ->
+    FC -> cache i_hit -> kc_hit (and k_clkena_in). Today's KCLK = 0 has
+    no such path (a hit's dsack_r is registered at phi2).
+  - clk_mem -1.6/-3.6 (SDRAM init_cnt -> sd_addr) and clk_sys -> clk_sys
+    -1.4 (FPU lzc) are placement noise of a 94 % fit.
+  VERDICT: stage 1's input registers are right (clk_sys -> clk_k 3,113 ->
+  13 endpoints), but a decision made combinationally from the kernel's
+  outputs and fed back into it the same CPU clock cannot meet 40 ns on
+  this device. Needs Daniel's decision (end of session 2026-11-12).
+  Logs: output_files/build_20261112_162039.log,
+  sta_corners_MacSE30_iici_kclk4.log, k4_*.txt.
+  Daniel chose "register them" (one more CPU clock from a request to its
+  acknowledge, bus cycles and hits alike; the wrapper then sees registered
+  kernel outputs - item 7 with it). COST ESTIMATED FIRST from the KTRACE
+  files (scratchpad est.py: per instruction, clocks C and budget B; new
+  clocks = max(B, natural + requests), natural between C less the pace's
+  trailing stall and C): timetest 54,810 instructions, 99 % paced, +2.9 %
+  to +20.1 %; the machine boot +12.9 to +17.7 %; cacheon/plain +13 to +18 %.
+  Against "Norton within ~2 %" that is too much to build blind - stopped
+  for Daniel before the rewrite (2026-11-12).
+- *REVIEW AND FIX (2026-11-12, night; Daniel: "review the IIci CPU timing
+  work and see if you can come up with a solution"): NEITHER (A) NOR (B) -
+  THE KERNEL'S DATA AND DSACK PICKED BY REGISTERS.* Built (tg68k.v under
+  KCLK, se30_cache030.v ASYNC; uncommitted with stage 1), benches exact,
+  NOT COMPILED (test compile 5, ~1 h, Daniel's go-ahead).
+  WHAT COMPILE 4 REALLY SHOWS (its reports read path by path):
+  - clk_k -> clk_k has only 32 failing paths, and every one ends in the
+    register file through ONE cone: the hit/take decision (20.7 ns) ->
+    k_dsack (00 on a hit) -> the kernel's fetch_room -> fetch lanes ->
+    data_read -> v_regfile (43.2 ns). No path through the step enable
+    alone fails: the hit into clkena fits the 40 ns clock as it stands.
+  - The loop's every arc into the kernel is `room` (port_room, from
+    dsack): dsack -> beat_n -> memmaskmux(3) ("the operand's last beat")
+    -> moves_fc_override -> FC -> i_hit -> the hit -> dsack.
+  - The -14.1 (-> clk_sys) and -23.6 (-> clk_mem) pairs are the same arc
+    again: kc_take -> room -> memmaskmux(3) -> long_start_alu -> ALU ->
+    data_write -> the devices and xs_wdata.
+  So the round trip need not be cut at the step (which is what (B) pays a
+  clock for, and what (A) shortens): only DSACK and the data mux must stop
+  depending on this clock's decision.
+  THE FIX: a cycle's acknowledge (kk_cyc: s was 2, 4 or 6, no post) and a
+  hit or a posted write's acknowledge (s was 0, or post) exclude each
+  other, and kk_cyc is a register. So
+    k_dsack = kk_cyc ? kk_dsack : 00
+    k_din   = kk_cyc ? kk_din : zero (write-only read, DIB beat) :
+              state(1) ? d_q : i_q
+  with the fetch/data choice from the kernel's state register (its
+  debug_state port, already there; busstate has the PMMU in it). The hit,
+  the take and the posted acknowledge now reach the kernel through
+  clkena/beat_valid only. On every acknowledged bus beat the kernel gets
+  exactly what stage 1 gave it. What differs: between acknowledges it sees
+  a 32-bit port (00) where it saw the last port's size, and the cache's
+  entry where it saw the last cycle's data. Where that reaches (read from
+  the kernel): an internal beat has memmask all ones and a fetch has room
+  2, both whatever dsack says; fetch_room and the lanes count only on an
+  acknowledged beat; left are (1) a data-state beat stepped without an
+  acknowledge - a PMMU fault's release, an MMU-restart squash - whose
+  beat size was the stale port's and is now a long's, and (2) the kernel's
+  own outputs before the acknowledge (MOVES' FC term, long_start into
+  data_write), computed from the stale size before and from 00 now - 00
+  being what they see today after any RAM, ROM or cache access. No bench
+  shows either (below; vramtest has the 8-bit port behind 21,483 lines).
+  WITH IT (the two small clk_sys -> clk_k groups of compile 4):
+  - p_rel moves at phi1 edges only: kk_rel, its clk_k copy, feeds the
+    next-P budget (p_rel -> the decoder -> f_budget -> kk_pgo_pt/pn was
+    -6.2 as a 20 ns path; it is a 40 ns one).
+  - the caches' fill from clk_k registers (kk_din, the fill flag and
+    address) at the clk_k edge that acknowledges the kernel, one edge
+    later than stage 1's: the entry is there for the kernel's next request
+    as before and nothing looks it up in between (-1.3: the bus's data
+    into the MLAB's write port in one clk). The MLABs get zero initial
+    contents (i_q/d_q are on the kernel's data input hit or not).
+  CHECK: KTRACE as before, compared with the inputs the kernel does not
+  use masked (sim/machine/ktrace_cmp_masked.py: din kept on an acknowledged read beat, ds on
+  an acknowledged bus beat; go, beat_valid, BERR, the walker's, the
+  kernel's address and busstate and every release compared as they are).
+  RESULTS: sim/machine KCLK = 1, SE/30 and IIcx: PASS, 0 hunks against the
+  reference and against stage 1 (23,131 / 23,009 lines); KCLK = 0 SE/30 =
+  HEAD's KCLK = 0 unmasked (23,174 lines, 0 hunks). sim/system KCLK = 1,
+  the ten programs: all PASS, 0 hunks in every one against the reference.
+  timetest KCLK = 1 against the KCLK = 1 reference: PASS, 431,556 lines,
+  0 hunks, the table walks included (chime 1.04 s, SCSI 2.98 / 2.89 MB/s,
+  as before). Traces kt_*_b.txt beside the others.
+  EXPECTED FROM TEST COMPILE 5 (not measured): no loop; clk_k -> clk_k
+  met, by little (the fetch data path is the kernel's address ~9.5 ns ->
+  the MLAB -> k_din ~13 -> the kernel's data cone ~22-24; the step enable
+  already fits); clk_sys -> clk_k 13 endpoints -> the three VIA ifr ->
+  IPL ones (-0.3); clk_k -> clk_sys and -> clk_mem back to compile 3's
+  -4.3 and -13.0, which are item 7's, untouched by this.
+  TEST COMPILE 5 (Daniel: "Yes, compile 5"; SE30_KCLK, the deck out; 45 min):
+  ROUTED, 39,136 ALMs (93 %; -461 on compile 4), 353 M10K. NO LOOP
+  (check_timing loops: 0). Slow 100C per clock pair (compile 4, compile 3
+  in brackets):
+  - clk_k -> clk_k: MET, +4.840 (-3.9, +5.7). The worst are now the
+    PMMU's own (MMUSR -> ok / fast_xlat); the hit's round trip is not
+    among the worst 60.
+  - clk_sys -> clk_k: -0.563 (-6.2, -6.8): the interrupt level only - SCC
+    ipv, VIA1 ier/ifr -> IPL -> the kernel -> the PMMU's ok. The pace and
+    the cache fill are gone from the list.
+  - clk_k -> clk_sys: -0.431 (-14.1, -4.3): the kernel's address (Add57)
+    -> the FPU's fk and the SCC's fs1.
+  - clk_k -> clk_mem: -10.528 (-23.6, -13.0): the kernel's address and
+    the PMMU's -> xs_wdata, item 7's, as expected.
+  - not this work's: clk_sys -> clk_sys -0.896 (the FPU's ROM -> lzc, as
+    in compiles 3 and 4); clk_mem's own -3.3 and the capture clocks'
+    -2.3 (the undesigned 150 MHz SDRAM).
+  Every corner (sta_corners): design setup -10.528 / -10.374 slow, -2.811
+  / -1.668 fast, all the clk_mem pairs. VERDICT: the CPU's round trip is
+  closed with 4.8 ns to spare; what is left of the kernel's boundary is
+  under 0.6 ns either way plus the SDRAM hand-off - item 7 and the IIci's
+  own memory. Logs: output_files/build_20261112_191134.log,
+  sta_corners_MacSE30_iici_kclk5.log, k5_*.txt. MacSE30.qsf restored;
+  output_files/MacSE30.rbf is this test build - not for the board.
+  ITEM 7 (the kernel's outputs to the devices and the SDRAM), a proposal
+  for the IIci's own bus, Daniel's decision: the bus registered on clk_k
+  at the edge after the request (address, FC, SIZ, R/W, data and AS*
+  together, a half clock after today's S1; the 68030's own write data is
+  valid from S2), DSACK* and data taken at phi1 edges as stage 1 already
+  does. A zero-wait cycle stays 3 clocks if the port answers in the clk
+  after AS*; every IIci port's acknowledge timing is new logic (MDU, RBV,
+  the cache card) set to the Guide's cycle lengths anyway. Every kernel
+  -> device path is then kernel -> a clk_k register (40 ns) -> the device.
+  In reserve if compile 5 leaves the step enable short: (A)'s hit without
+  the PMMU's busy term.
+- *ITEM 7 BUILT (2026-11-12, late; Daniel: "Go ahead with item 7"): THE BUS
+  IN clk_k REGISTERS, THE DEVICES A clk BEHIND.* tg68k.v under KCLK only
+  (KCLK = 0 untouched: the machine bench passes as before).
+  FIRST, what compile 5's netlist says of the wrapper's own take (the
+  phi2-edge registers that read the kernel: as_n_r, s, post, pb_*, cyc_*):
+  no failing path ends in the wrapper - its worst are din_r +0.80 and
+  berr_hold +0.90, both through GLUE. All 1,358 failures end in device
+  registers (FPU fk, SCC fs/fd, ASC cnt, SWIM tcnt). So the take stays
+  where it is and only what the devices see is registered.
+  THE DESIGN:
+  - kb_ registers on clk_k: a cycle taken at Q(n) (S1) is on the bus from
+    P(n+1) - address, FC, SIZ, R/W, write data, AS* and a read's DS*
+    together, a clk after today's S1 (kb_as_n/kb_ds_n follow as_n_r/ds_n_r
+    a clk behind at both ends); ECS is that first clk. Every kernel ->
+    device path is kernel -> kb_ (40 ns) -> the device.
+  - The devices run a clk behind: their C16M enable is phi2 (se30_machine.v
+    c16_en = KCLK ? phi2 : phi1, for GLUE, the FPU, the VIAs, the video,
+    SCC, SCSI, ASC, SWIM, ADB; MacSE30.sv CE_PIXEL the same). They see
+    today's bus, 20 ns later.
+  - DSACK*, BERR and the data are taken at the phi1 edge after the phi2
+    edge that samples them today (kc_end, at s == 3; every port registers
+    its data on the clock it asserts DSACK*): the kk_ registers take the
+    cycle's end there, S5 follows at Q with the values of that edge
+    (e_berr, e_dsack, kk_din). So a cycle is as many CPU clocks as today,
+    and the kernel sees what stage 1 gave it, clock for clock.
+  - A bus error in the wait states needs no states 6 and 7 now (gone): it
+    is sampled like DSACK* and reaches the kernel at the same clock as
+    stage 1's replay did (one CPU clock after HEAD); no data latched, no
+    pace credit, as before.
+  - The interrupt level through a clk_k register (kk_ipl): the devices'
+    requests now move at phi2 edges, a true 20 ns path into the kernel's
+    IPL cone (-0.56 in compile 5). No bench shows the clock it adds.
+  - The interrupt acknowledge and the no-coprocessor BERR, terminated in
+    the wrapper, keep their clocks.
+  THE TEST VEHICLE'S MEMORY (SE30_KCLK only, not the IIci's): the SDRAM
+  controller started on ECS, a clk before AS*, from the kernel's own
+  address (the -10.5 ns path). From registers it starts with AS*
+  (mem_req masked for ECS's clk so the request still follows the start),
+  3 clk_mem too late for GLUE's sample: A RAM OR ROM CYCLE IS FIVE CLOCKS
+  IN THE VEHICLE, four today. The IIci's own memory controller is new
+  (the MDU's cycle lengths, the SDRAM at its own clock) and is designed to
+  this bus. MacSE30.sdc: the xs_* registers' second-edge credit also from
+  clk_k (the kb_ registers move at a clk_sys edge).
+  BENCHES (KTRACE against the berr-late reference, regenerated):
+  - sim/system KCLK = 1, all eleven, the bench's GLUE, video and RAM model
+    on phi2 (tb cen; KBUS = 0 keeps phi1 for a reference wrapper at KCLK =
+    1): all PASS, and LINE FOR LINE identical to the reference in every
+    program - timetest 431,556 lines with its table walks, vramtest
+    84,811, berrtest's two bus errors, plain's interrupt - but for one
+    extra line at the end (the bench sees the STOP a clock later;
+    ktrace_cmp_masked.py reports it apart).
+  - sim/machine KCLK = 1, SE/30 and IIcx: PASS 17 checks, the meter told
+    that a memory cycle is five clocks under KCLK and that its phi1
+    sampler now sees the ROM's own $58000000 probe bus-error (AS* low a
+    clk longer; the kernel takes it in both builds, at clock 826 in
+    both). Step for step (ktrace_steps.py: the clocks the kernel waits
+    dropped) 6,413 kernel steps, 0 differ, both machines. KCLK = 0 SE/30:
+    PASS.
+  TEST COMPILE 6 (SE30_KCLK, the deck out; 38 min): ROUTED, 38,999 ALMs
+  (93 %), 353 M10K, no loop. EVERY PAIR OF THE KERNEL'S CLOCK IS MET. Slow
+  100C (compile 5 in brackets):
+  - clk_k -> clk_k +6.275 (+4.840)
+  - clk_sys -> clk_k +1.068 (-0.563): the pace's credits -> kk_pgo_pn
+  - clk_k -> clk_sys +1.776 (-0.431): the kernel -> the wrapper's
+    berr_hold; no device register among them
+  - clk_k -> clk_mem +0.657 (-10.528): tk -> the controller's phi_q; the
+    bus itself kb_addr -> xs_addr +4.0
+  - clk_sys -> clk_mem +0.877, clk_mem -> clk_sys +0.446
+  The corners (sta_corners): both fast corners meet every register-to-
+  register path (+1.1 / +1.5); slow -40C is -13.184 design-wide (the FPU,
+  below) - the kernel's pairs were listed per pair at slow 100C only.
+  NOT MET, and not the kernel's: clk_sys -> clk_sys -13.473, 60 paths,
+  ALL inside the FPU, VGA_scanlines|ce1 -> apu|lzc. The fitter retimed the
+  APU's lzc register back through its enable (lzc[3]_NEW...), made a
+  registered copy of the enable p1 for it, and merged that copy with the
+  scaler's ce1 (the same signal a clk later: CE_PIXEL and the FPU's ce are
+  one phase). ce1 is outside MacSE30.sdc's APU set (*|se30_fpu_apu:apu|*),
+  so that path lost the APU's two-clock credit. With the credit given to
+  it (STA on the same netlist, scratch k6_whatif.tcl) the pair's worst is
+  -4.328: the FPU's microcode ROM -> its datapath -> lzc, a one-clk path
+  (p0 read to p1 write) that compiles 3 to 5 had at -0.9 to -1.4 and this
+  fit, with lzc retimed, has worse. clk_mem's own -2.3 and the capture
+  clocks' -1.4 are the undesigned 150 MHz SDRAM, as before.
+  VERDICT: the CPU and its bus are closed at 25 MHz - nothing of the
+  kernel's, into it or out of it, fails at the slow 100C corner or the fast ones (slow -40C: not listed per pair). What stands between
+  this vehicle and a met build is the 68882 at 25 MHz (its ROM -> datapath
+  path in one 20 ns clk, and an APU constraint that survives retiming)
+  and the IIci's own memory. NEXT (Daniel): commit; then the FPU at 25 MHz
+  or the IIci machine files (MDU, RBV, memory), his order.
+  Logs: output_files/build_20261112_210352.log,
+  sta_corners_MacSE30_iici_kclk6.log, k6_*.txt. MacSE30.qsf restored;
+  output_files/MacSE30.rbf is this test build - not for the board (its
+  RAM cycles are five clocks).
+- *THE 68882 AT 25 MHz (2026-11-12, night; Daniel: "Go ahead with the
+  FPU"): THE DATAPATH BUILT TO WHAT THE MICROCODE RUNS.*
+  THE PROBLEM, read from compile 6's netlist: the -4.3 ns path is not the
+  microcode ROM's one-clk path (my first reading) but the APU's own
+  two-clk datapath - setup relationship 40 ns, 43 ns of data: the nanoword
+  -> A -> the round logic (r_st, rinc) -> B -> the barrel shifter -> the
+  ALU's adders -> lzc67 (a 67-bit priority chain, 7 ns) -> the normalising
+  shift -> the result -> lzc. At the SE/30's clock an FPU clock is 63.8 ns
+  and this was 41; at 25 MHz it is 40.
+  WHAT THE MICROCODE DOES (all 394 distinct nanowords of ucode.nrom.hex):
+  - b=RINC and b=RMASK (15 words) are never shifted, never exchanged (bx),
+    never with an output shift: ADD, AND or PASSB of them, nothing else.
+  - osh=norm (14 words) only ever follows alu=passa (13, b=0) or alu=passb
+    of an unshifted T (1): never a sum, a shift, an exchange or a round.
+  - the barrel shifter is never used with any output shift.
+  So the 43 ns chain is one no microinstruction runs.
+  THE CHANGE (rtl/fpu/se30_fpu_apu.v; a shared file - the identical-build
+  check on the SE/30 and the IIcx is owed before any merge to dev):
+  - RINC and RMASK join B after the barrel shifter and the exchange.
+  - the normaliser reads its operand at the source (A, or B as it enters
+    the shifter), beside the ALU, not after it.
+  - lzc67 is a tree: each byte's count, the first nonzero byte's.
+  - (* dont_retime *) on the module: every register the datapath writes
+    changes only at a p1 edge, which is what the SDC's two-clk credit
+    says; compile 6's fitter moved lzc through its enable and merged the
+    enable's copy with VGA_scanlines|ce1, outside the credit (-13.5).
+  THE RULE, where the definition lives: tools/fpu_ucode/asm.py word_rules
+  rejects a shifted or exchanged RINC/RMASK and an osh=norm of anything
+  but a passed operand; sim.py raises the same; test_asm.py breaks each on
+  purpose (4 new, 61 PASS); the RTL's SIMULATION block prints SIMERR for
+  such a word. The microcode's images are byte-identical (no word broke
+  the rules).
+  BENCHES: tools/fpu_ucode run.sh (every vector on the simulator, with the
+  rules): PASS. sim/fpu BENCH=apu: 19,836 vectors pass, 0 with other
+  clocks, 0 SIMERR. BENCH=chip: 19,836 pass, 0 with other clocks, 0
+  SIMERR. No clock count moved: the FPU's times are what they were.
+  TEST COMPILE 7 (SE30_KCLK, the deck out; 38 min): ROUTED, 38,266 ALMs
+  (91 %; -733 on compile 6), 353 M10K, no loop, no retimed register in
+  the APU (no _NEW/_OTERM name among its paths: dont_retime on the module
+  is honoured). Slow 100C (compile 6 in brackets):
+  - clk_sys -> clk_sys MET, +3.134 (-13.473): the worst is SCSI -> GLUE's
+    dev_q; the FPU's worst are its BIU's (opnd -> s_den +3.3), the APU's
+    datapath is not among the worst 60.
+  - clk_k -> clk_k +6.521 (+6.275); clk_sys -> clk_k +0.750 (+1.068);
+    clk_k -> clk_mem +2.147 (+0.657); clk_sys -> clk_mem +2.329.
+  - clk_k -> clk_sys +0.071 (+1.776) - MET BUT THIN: the kernel -> the
+    wrapper's own phi2-edge registers (berr_hold +0.07, pb_dout +0.21),
+    the take that compile 5's netlist had at +0.8. The next thing to
+    harden: those registers move at known edges and can be written from
+    clk_k (berr_hold clears at phi1; the posted write's data can be taken
+    from kb_dout).
+  - NOT MET, the only ones: clk_mem -> clk_mem -2.181 and the two capture
+    clocks -1.127 - the SE/30's SDRAM controller at 150 MHz, which is not
+    the IIci's.
+  The corners: both fast ones meet every register-to-register path (+1.1
+  / +1.4); slow -40C is -1.916, clk_mem's.
+  VERDICT: at 25 MHz the CPU, its bus and the 68882 all meet in this
+  vehicle; what fails is the vehicle's own memory controller. NEXT: the
+  IIci machine files (MDU, RBV, memory, the cache card), with the thin
+  clk_k -> clk_sys take hardened on the way; before any merge to dev, the
+  identical-build check of the shared files (se30_fpu_apu.v, tg68k.v,
+  se30_cache030.v, se30_machine.v, MacSE30.sv/.sdc) on the SE/30 and the
+  IIcx. Logs: output_files/build_20261112_221015.log,
+  sta_corners_MacSE30_iici_kclk7.log, k7_*.txt. MacSE30.qsf restored.
+
+- *THE IIci FROM THE DOCUMENTATION (2026-11-13; Daniel: "Please proceed
+  with the IIci machine files"; written before any RTL, as item (2) of
+  the session plan said).* Sources, in rank: Guide 2e (G) chapters 3, 4,
+  5 and 12 (PDF pages read as text and the figures rendered: Figure 3-8
+  is a picture, the text extract loses its labels); Designing Cards and
+  Drivers 2e ch. 18 (the cache card) and 3e ch. 15 (DC3: the MDU's RAM
+  timing figures 15-3..15-6, drawn for the IIsi, "the same MDU custom
+  chip found in the Macintosh IIci"); the IIci ROM itself (C:/temp/Mac/
+  ROMS/512KB ROMs/1989-09 - 368CADFE - Mac IIci.ROM, 512 KB, its header
+  checksum $368CADFE recomputed and matching; disassembled with MAME's
+  unidasm into the session scratchpad). No MDU or RBV data sheet exists
+  among the documents.
+  THE MACHINE, AS DOCUMENTED:
+  - CPU 68030 + 68882 at 25 MHz, the MDU making the clock (G p.115);
+    15.6672 MHz (bus error and refresh timing) and 3.672 MHz (ADB, SCC)
+    from the RBV (G p.116); E clock 783.36 kHz from the MDU.
+  - ADDRESS MAP (G Figure 3-8, rendered): RAM $00000000-$3FFFFFFF, ROM
+    $40000000, I/O $50000000-$5FFFFFFF, NuBus super slots $60000000,
+    standard slots $F1000000-$FFFFFFFF (three slots, $C-$E). I/O space:
+    VIA1 $50000000, SCC $50004000, SCSI pseudo-DMA with DRQ $50006000,
+    SCSI normal $50010000, SCSI pseudo-DMA no DRQ $50012000, Sound
+    $50014000, SWIM $50016000 ("MDU provides /DSACK0" for all of these:
+    8-bit ports); VDAC $50024000, RBV $50026000 (MDU provides /DSACK0);
+    $50040000-$50FFFFFF repeated images of $50000000-$5003FFFF (the ROM
+    uses the $50F0xxxx image: its decoder table at ROM $3484 lists VIA1
+    $50F00000, SCC $50F04000, SWIM $50F16000, SCSI $50F10000/$50F12000/
+    $50F06000, ASC $50F14000, RBV $50F26000, VDAC $50F24000, ROM
+    $40800000, diagnostic $58000000); RBV $51000000-$51FFFFFF ("MDU
+    provides chip select only"); cache data $52000000, cache tag
+    $52800000, expansion I/O and factory test $53000000-$5FFFFFFF.
+  - RAM: two banks, A at physical $00000000, B ALWAYS at $04000000 (G
+    p.166); four SIMMs a bank; the ROM sizes bank A by writing and
+    reading and maps bank B logically first, bank A's main memory after
+    it, the screen buffer at the bottom of bank A mapped to $FB000000
+    (slot $B's space) (G pp.166, 221, 412). Fast page mode required.
+    No RAM-size bits: VIA2 PA6 is the built-in video's slot interrupt
+    (v2IRQ0, "slot $0"), PA7 reserved (G Table 4-9 note).
+  - MDU RAM CYCLES (DC3 Figures 15-3..15-6, 100/80 ns fast page DRAM),
+    terminated by /STERM (synchronous), in CPU clocks: random read 5 (6
+    after a write), random write 4 (5 after a write), burst read 5-2-2-2
+    with /CBACK. CHECK: at 25 MHz a 5-2-2-2 line is 16 bytes in 440 ns
+    = 36.36 MB/s, exactly G Table 5-3's "Macintosh IIci 25 MHz 36.36
+    MB/sec maximum" (bank B, or bank A with no built-in video); a cache
+    card hit of 2 clocks is 4 bytes in 80 ns = 50 MB/s, exactly G p.196's
+    "with a cache card installed, the maximum RAM access rate is 50 MB per
+    second". The figures and the rates agree to the digit.
+  - BURSTS ARE USED: the IIci ROM writes CACR = $3919 at $40800186 (EI,
+    CI, IBE, ED, CD, DBE, WA): instruction AND data burst fills on. On the
+    SE/30 CBACK* is pulled up (no bursts); on the IIci the MDU answers
+    CBREQ* with CBACK* for RAM. Our cache (se30_cache030.v) fills one
+    long a miss - single-entry mode, right for the SE/30, wrong for the
+    IIci.
+  - VIDEO CONTENTION (G pp.221, 413-415): the screen buffer is the bottom
+    of bank A; the RBV's FIFO (16 x 32 bits, two halves of 8) asks the
+    MDU for a page-mode burst of 8 longs whenever a half empties; the
+    MDU disconnects bank A from the CPU's data bus for it; a CPU access
+    to bank A in that time waits, bank B, ROM and I/O never do. G Table
+    12-4, time spent on video in bank A, 640 x 480: 6 % (1 bpp), 13 %
+    (2), 26 % (4), 64 % (8). CHECK, mine: the burst rate over the whole
+    frame at 66.67 Hz is one per 312.5 / 156.25 / 78.1 / 39.1 CPU clocks;
+    a 20-clock burst (5 + 7 x 2 page-mode beats, + 1 precharge) gives 6.4
+    / 12.8 / 25.6 / 51.2 % - the first three exactly, 8 bpp 51 against
+    64. The 8 bpp gap is OPEN: the mechanism is modelled, not the
+    percentages, and a bench measures Table 12-4 back (the reference
+    Norton machine ran 8 bpp, so this one carries the CPU score).
+  - RBV (G pp.116-117, 166-175, 186): VIA2's functions without a 6522 -
+    no timers T1/T2, no shift register, no ACR ("parameters ... fixed by
+    the hardware"); interrupt priorities (Table 3-5: VIA1 level 1, RBV
+    2, SCC 4, NMI switch 7, parity 7); slot interrupts ORed; IFR bits 4
+    ASC, 3 SCSI IRQ, 2 /EXP.IRQ, 1 slot, 0 SCSI DRQ (Table 4-27); data
+    register B bit 7 /Par.Test, 6 v2SNDEXT, 5-4 NuBus TM acks, 3 /CFLUSH
+    (0 = flush the cache card), 2 v2PowerOff, 1 v2BusLk, 0 /CEnable (1 =
+    card disabled) (Table 4-15); monitor sense lines read at startup
+    (Table 12-8: 110 = standard 640 x 480, 001 = portrait; others: video
+    off). The REGISTER OFFSETS inside the RBV are NOT in any document we
+    have: to be read from the ROM's own accesses (the machine bench lists
+    every RBV offset the ROM touches), cross-checked against MAME and
+    NetBSD (cross-checks, not evidence).
+  - VIDEO TIMING (G Tables 12-5/12-6): 640 x 480: dot clock 30.24 MHz,
+    864 x 525 dots, 35.0 kHz, 66.67 Hz; HFP 64, HS 64, HBP 96; VFP 3, VS
+    3, VBP 39. Portrait 640 x 870: 57.28 MHz, 832 x 918, 75 Hz, 1/2/4
+    bpp only. CLUT DAC = Bt478 at $50024000. Buffer allocated in 32 KB
+    steps (64 KB at 1 bpp, 320 KB at 8 bpp).
+  - VIA1 (G Table 4-6): PA6/4/2/1 = CPU.ID3..0 inputs, IIci = 1/0/1/1
+    (PA4 = 1 with the parity option); PA4 is no overlay output: the MDU
+    does the overlay itself ("the MDU performs ROM overlay
+    automatically", G p.156; how it leaves overlay is to be read from
+    the reset code). PB7 /Par.Err in, PB6 /Par.En out (parity is a
+    special-order option: not built; the ROM finds no PGC).
+  - CACHE CARD (DC2 ch. 18, G pp.223-227): as decided 2026-11-11; DC2
+    adds: CACHE asserted at /AS inhibits the MDU's RAM/ROM/NuBus cycle
+    (not I/O); the PMMU marks NuBus and I/O non-cacheable; only the
+    68030's own accesses cached; Table 18-1: data $52000000-$527FFFFF,
+    tag $52800000-$52FFFFFF.
+  NOT DOCUMENTED (each to settle before its RTL, and say how): the RBV
+  register offsets (the ROM, above); the ROM's cycle length (no figure;
+  the ROM SIMM's timing - candidate: measure nothing, take the
+  SE/30-like one wait state as the documented relative, and see Norton);
+  I/O wait states (G's Figure 3-8 gives only the DSACK0 width; the Mac
+  II's GLUE figures, G p.135ff, are the documented relative); the
+  overlay's exit.
+  A CHEAP FIRST STEP (to verify, not assumed): the IIci ROM is Apple's
+  first "universal" ROM - its reset code is shared, and its decoder
+  tables at $33E4/$3484/$3524 are per machine family. If it boots our
+  SE/30 machine in the bench (2 min) it proves the 512 KB ROM path
+  (GLUE's rom_addr is 16 bits = 256 KB today, a parameter) and the
+  kernel on the newer ROM before any MDU exists.
+  PROPOSED FILES (the layout block above): MacIIci.qpf/.qsf/.sv/.sdc;
+  rtl/iici_machine.v; rtl/iici_mdu.v (decode, overlay, DSACK/STERM/
+  CBACK, bank A/B arbitration, refresh, E clock); rtl/iici_rbv.v (VIA2
+  emulation, interrupts, video timing, FIFO, CLUT port); rtl/iici_sdram.v
+  or a parameterised se30_sdram.v at 100 MHz (2 x a 50 MHz clk_sys);
+  rtl/iici_cachecard.v; the shared devices unchanged.
+  FIRST STEP RUN (2026-11-13): GLUE and se30_machine.v take ROM_AW
+  (default 16 = 256 KB, the released logic; 17 = 512 KB); sim/machine
+  run.sh takes a 512 KB image (its own log, run_rom512.log) and patches
+  the IIci ROM's checksum loop in the bench's copy ($408446A0 MOVE.L
+  #$3FFFE,D3 -> #2, $408446B4 BEQ -> BRA). SE/30 ROM: PASS 17 (106 s,
+  unchanged). IIci ROM on the SE/30 machine: 16 of 17 - no bus error, no
+  halt, D6 = 0, RAMSIZ prelude, RAM tests begun, ending in the chime's
+  wave-table loop ($408070F8) as the SE/30 ROM does; the one failure is
+  the SE/30 ROM's own threshold (overlay cleared at cycle 284, the check
+  says before 200). So the 512 KB ROM path and the kernel run the IIci
+  ROM to the chime. (Not proof the IIci ROM boots an SE/30 to the
+  Finder: the bench stops at the chime.)
+  DECISIONS FOR DANIEL before RTL: (1) burst fills in the 68030's cache
+  (a cache/wrapper change, inert where CBACK* never comes) - without them
+  every miss costs 5 clocks a long instead of 11 a line; (2) the RAM
+  sizes the OSD offers (bank A/B: the SDRAM's 128 MB must also hold the
+  512 KB ROM, so not 64 + 64); (3) monitors: 640 x 480 only, or the
+  portrait too; (4) the order: ROM-on-SE/30 bench first, then MDU +
+  memory, then RBV + video, then the cache card.
+  DANIEL'S ANSWERS (2026-11-13): (1) "Yes, add bursts"; (2) RAM limited
+  to 32 MB at this stage; (3) 640 x 480 only at this stage; (4) the
+  order as proposed - MDU + memory, then RBV + video, then the cache card.
+- *BURST FILLS (2026-11-13; Daniel: "Yes, add bursts").* The rules, UM
+  6.1.3.2 and 7.3.7: CBREQ* on a cachable read that misses its line (the
+  tag differs, or all four entries invalid) with the cache enabled, its
+  burst enable (IBE/DBE) set and not frozen; never a read-modify-write's,
+  never the first part of an operand crossing the 16-byte line; a burst
+  only from a 32-bit port terminating with STERM* and CBACK*; address held,
+  the line's entries modulo 16, up to four longs, CBREQ* negated after the
+  third; the first long goes to the EU at once, the fill longs "not
+  available to the EU until the burst operation is complete"; aborted by
+  CIIN*, BERR* (no exception in a fill beat) or CBACK* negated early.
+  BUILT (rtl/tg68k/tg68k.v "BURST FILLS"; se30_cache030.v i_lnew/d_lnew):
+  a BURST parameter, live only with KCLK (the IIci); new ports cbreq out,
+  cback in. The first beat is any cycle (the kernel acknowledged as
+  today, the pace credits it); CBACK* with its 32-bit end takes the
+  wrapper to s = 6, AS*/DS*/address held, a long at each termination
+  into the cache (fill_ok, the entry advancing modulo 4 in cyc_la), done
+  at four longs, a bus error, a narrower termination or CBACK* negated.
+  Meanwhile the kernel steps on internal beats and cache hits (kc_hit
+  takes kk_brst as it takes kk_post), but not a hit into the line being
+  filled (kc_bblk, clk_k registers of the line and cache); anything needing
+  the bus waits (kc_take needs kk_s0). The fill beats credit the pace
+  nothing (no instruction's wait states). No CIIN* on our machines.
+  BURST = 0 or KCLK = 0 makes every new term a constant - the SE/30 and
+  IIcx logic is unchanged by construction (se30_machine.v ties cback low).
+  SIMPLIFICATION, recorded: a write during a burst waits for its end; a
+  68030's write pending buffer would take it and go on. To measure when
+  the IIci memory exists.
+  BENCH (sim/system): BURST = 1 (with KCLK = 1) makes the RAM model answer
+  CBREQ* with CBACK* and three more longs at two-clock beats (GLUE's
+  DSACK* masked while the wrapper holds the bus); a new run, burston, is
+  the kernel bench's whole program after CACR = $3919 (the IIci ROM's).
+  The bench's end detection now also takes the kernel's own decode of the
+  STOP (with bursts its long can arrive in a fill and never be fetched on
+  the bus - the first run's "STOP not reached" was that). burston: PASS
+  25 checks, 64 bursts, 192 fill beats, every result slot right. A new
+  check in every BURST run: with +BURSTON bursts ran, three fill beats
+  each; without, none at all (the enables never set, CBREQ* never out).
+  RESULTS: sim/system KCLK = 1 BURST = 1, all twelve runs PASS (17 min);
+  KCLK = 0 plain and cacheon PASS; sim/machine SE/30 PASS 17.
+  NOT YET: the identical-build check of the shared files (deferred by
+  Daniel to the IIci's end); the abort paths (CBACK* negated early, a
+  bus error in a fill beat) are built but no bench drives them - the
+  IIci's MDU completes every burst it acknowledges.
+- *THE MDU (2026-11-13; Daniel: "Yes, start the MDU").* Design before RTL,
+  each open point settled from the documentation or marked.
+  SETTLED FROM THE DOCUMENTS:
+  - ROM: G Table 5-9, "Macintosh IIci MC68030 20.0 MB/sec" = 4 bytes in
+    200 ns = 5 clocks at 25 MHz. (The table checks against what we built:
+    SE/30 15.67 MB/s = 4 clocks at 15.67 MHz, our GLUE's; Mac II 12.53 =
+    5 clocks, its two wait states, G p.7747.) ROM at $40000000-$4FFFFFFF,
+    the 512 KB repeating.
+  - RAM: DC3 Figures 15-3..15-6 (above): read 5, write 4, each +1 after a
+    write; burst 5-2-2-2 when CBREQ*; bank A at $0, bank B at $04000000
+    (A26), A27-A29 ignored (READING: G gives RAM $0-$3FFFFFFF and two
+    banks, nothing above A26 decoded). A bank aliases modulo its SIMMs'
+    size and an empty bank reads all ones - se30_simms's rule, the same
+    chips (plan 13.4). Bank sizes as inputs (empty / 1 / 4 / 16 MB);
+    Daniel's 32 MB cap leaves 16 + 16 the largest. SDRAM: bank A at 0,
+    bank B at 32 MB, the 16-32 MB system region between (the SE/30's
+    layout).
+  - I/O (G Figure 3-8, the text extract's brackets): $50000000-$50007FFF,
+    $50010000-$50017FFF and $50024000-$50027FFF "MDU provides /DSACK0";
+    $50008000-$5000FFFF, $50018000-$50023FFF and $50028000-$5003FFFF
+    nothing; the whole repeating every $40000 to $50FFFFFF. So A17 IS
+    decoded (unlike GLUE): the ROM's own identification code checks it
+    ($40803064: VIA1's IER must NOT reappear at +$20000; $40803082: it
+    must at +$40000 and not at +$20000). Windows of $2000 on A17-A13:
+    VIA1 0, (VIA2's place, $2000: in the acknowledged range, nothing
+    there - READING: acknowledged, reads $FF), SCC 2, SCSI handshake 3,
+    SCSI 8, pseudo-DMA 9, sound A, SWIM B, VDAC 12, RBV 13.
+    $51000000-$51FFFFFF: "chip select only" (the RBV acknowledges, the
+    RBV step's), $52 cache card, $53-$5F expansion/test: no acknowledge
+    here, bus error.
+  - Clocks: the CPU's 25 MHz (phi1/phi2 at 50 MHz, the KCLK wrapper) for
+    RAM and ROM; 15.6672 MHz "used for bus error and refresh timing" (G
+    p.116) for the rest - an enable from a phase accumulator on clk_sys
+    (exactly 4896/15625 of 50 MHz). The 8-bit devices are the SE/30's
+    chips on the same 15.6672 MHz: their cycles keep GLUE's timings in
+    that clock (READING: the MDU's I/O wait states are not documented;
+    same chips, same clock). E = C16M/20 and C3M as GLUE's. Refresh
+    every 15.6 us, a window of one RAM cycle (5 CPU clocks).
+  - Interrupts: Table 3-5, VIA1 1, RBV 2, SCC 4, NMI 7, autovectored.
+  - Overlay: G p.115 "the MDU performs ROM overlay automatically"; VIA1
+    PA4 is a CPU.ID input on the IIci (Table 4-6), so p.244's "the Reset
+    handler causes the Overlay signal to go low" cannot be a VIA line
+    there. The documented automatic overlays (the SE's BBU, p.125, and
+    the Portable's CPUGLU, p.231) end at the first access to the ROM's
+    normal range; READING for the MDU: overlay set at power-on reset,
+    cleared by the first access to $4xxxxxxx - the reset handler's first
+    fetch ($4080002A). The ROM bench is the check (no read of low memory
+    expecting ROM after it).
+  - Bus error: no acknowledge within the timeout (15.6672 MHz timing,
+    length not documented): UI6's rule on a 22.25 kHz tick, as the IIcx
+    GLUE (18-63 us). FC = 7 never times out.
+  NOT IN THIS STEP: video's bank A bursts (the RBV step; the MDU's port
+  for them is designed then), the NuChip30 (slots: the IIcx's NuChip
+  behind slot_sel, as GLUE's IICX path), the cache card's CACHE inhibit.
+  THE MEMORY PORT: the MDU asks for a long (or a burst of four, wrapping
+  in the 16-byte line) when it sees AS*, and the SDRAM side returns each
+  long with a strobe; the MDU terminates at the documented clock, or
+  later only if the data is late (never earlier). A bench check counts
+  the late ones: at 100 MHz SDRAM there must be none.
+  BENCH: sim/mdu - every window acknowledged or bus-errored as above,
+  the overlay's exit, read 5 / 6, write 4 / 5, ROM 5, burst 5-2-2-2 with
+  the line's longs in wrap order, refresh's window, the 15.6672 MHz
+  enable's average.
+  BUILT (rtl/iici_mdu.v, sim/mdu, iverilog, 3 s): PASS 74 checks; three
+  planted defects (a read one clock long, the overlay never clearing,
+  A17 ignored) each fail it. What the building settled:
+  - ECS* gives no head start on the KCLK wrapper: it comes with AS*
+    (tg68k.v kb_ecs). So the request leaves the MDU combinationally with
+    ECS* (as se30_machine's mem_start), and the termination takes the
+    long arriving on its own clk: the SDRAM has 80 ns (4 clks of 50 MHz)
+    from the edge that first sees the request to the read's data. A 100
+    MHz SDRAM (ACT, tRCD 2, READ, CL 2, capture) needs about 60-70: a
+    margin, not a large one - the SDRAM step's bench counts dbg_late.
+  - Writes are posted: terminated at their clock, the next request held
+    until the write's acknowledge (the SDRAM keeps the order).
+  - "After a write" (DC3) is taken as back to back: the next cycle at the
+    wrapper's tightest gap (AS* high one clock) in the same bank (REC =
+    1); a clock later, or the other bank, is not delayed. To check
+    against the real wrapper's gaps in the machine bench.
+  - The MDU's refresh window is also the SDRAM's (m_refresh), so the two
+    never collide; a request in the window waits only for the window.
+  - Device cycles run on c16_en; AS* is watched every clk between
+    enables (one CPU clock of AS* high is shorter than a C16M period).
+  NEXT: iici_machine.v (the MDU, the shared devices, an RBV stand-in for
+  the ROM's VIA2 accesses until the RBV step), the IIci ROM in its bench,
+  and the SDRAM controller at 100 MHz.
+- *THE IIci MACHINE (2026-11-13; Daniel: "Yes, the machine next").*
+  rtl/iici_machine.v: the 68030 (tg68k KCLK=1 BURST=1) at 25 MHz, the
+  68882 on the CPU clock (ce = phi2), the MDU, VIA1 with Table 4-6's pins
+  (CPU.ID 1/0/1/1 on PA6/4/2/1), the SCC, SCSI, SWIM + internal FDHD,
+  ASC, ADB, RTC unchanged on the MDU's c16_en; the IIcx's NuChip with no
+  card (every slot times out, NB 10 MHz from 50); no video yet. THE RBV
+  STAND-IN: 32 bytes on A4-A0 that keep what is written, no interrupt;
+  the 60.15 Hz tick to VIA1 CA1 made beside it (the RBV has no timers,
+  G p.116; the SE/30's came from VIA2's T1).
+  BENCH sim/iici (ModelSim, 161 s; behavioural memory on the MDU's port,
+  the first long 80 ns after the request; banks A and B 4 MB): PASS 11.
+  run.sh shortens the checksum (as sim/machine) and SKIPS THE CHIME in the
+  bench's ROM copy ($4080706E, the chime body every entry runs ->
+  JMP (A6)): a second of E-synchronous delay loops is hours of ModelSim.
+  WHAT IT SHOWED:
+  - The vector through the overlay in 5 clocks each, the first fetch at
+    $4080002A, the overlay off at cycle 3 - the READING holds: no read
+    of low memory expects ROM after it.
+  - The ROM picks the IIci's decoder table: its probe of $50F21C00 bus-
+    errors (A17 decoded) and $50F41C00 is VIA1 again; then RBV and VDAC
+    reads at $50F26000/$50F24000. The only bus errors are those probes
+    and $58000000, the same ones each pass.
+  - RBV OFFSETS THE ROM USES (first evidence for the RBV step): read
+    $00; write $13 <- $7F, $00 <- $8F, $10 <- $40, $12 <- $FF; read $00
+    again after the chime (returning $8F). Single bytes at $00-$13, not
+    a VIA's $200 spacing.
+  - The ROM also writes VIA2's registers at $50F02000-$50F03E00 (window
+    1, acknowledged, nothing there): its common start-up code, the IIci's
+    table listing a VIA2 base.
+  - Every RAM cycle measured its documented length - 54 reads, 7679
+    writes, none off - including +1 for a write back to back after a
+    write: the wrapper's tightest gap is one clock, where REC = 1 puts
+    it. The memory port was never late. 105 cycles met a refresh window.
+  - No burst ran: the ROM's reads in this window are of lines it just
+    wrote (the data cache allocates on writes), and bursts are RAM-only.
+    Bursts stay proved by sim/mdu and sim/system's burston.
+  - The run ends in the RAM tests' fill ($408446C8, MOVEM.L over all of
+    RAM: hours beyond), as sim/machine's ends in the SE/30's; D6 = 0.
+  NOT YET: the SDRAM controller (the bench's memory is behavioural), the
+  RBV and video, a MacIIci top and its timing compile.
+- *THE RBV (2026-11-13; Daniel: "Yes, the RBV next").* Design before RTL.
+  The register offsets come from the ROM's own code (no document has
+  them); the bits from the Guide.
+  REGISTERS ("the VIA portion of the RBV contains eight 8-bit
+  registers", G p.116), byte offsets on A4-A0:
+  - $00 DATA B (G Table 4-15, the IIci's bits): 7 /Par.Test out, 6
+    v2SNDEXT in, 5-4 v2TM0A/v2TM1A in (the NuChip's), 3 /CFLUSH out, 2
+    v2PowerOff out, 1 v2BusLk out, 0 /CEnable out. EVIDENCE: the start-up
+    code writes $8F ($40802F06): parity test off, no flush, power on, bus
+    unlocked, cache card disabled - Table 4-15 bit for bit. No DDR
+    ("parameters fixed by the hardware", G p.179): the directions are
+    the table's. SNDEXT tied low as the SE/30's (stereo; our output is
+    stereo) - READING.
+  - $02 SLOT INTERRUPTS, read (G Table 4-9 for the IIci): active low,
+    bit 6 v2IRQ0 the built-in video, 5-3 slots $E/$D/$C, 2-0 high (no
+    slots $9-$B), 7 high. EVIDENCE: the slot dispatcher ($40806EAA)
+    reads $02, ORs $80, inverts, ANDs $12; the video driver waits for
+    bit 6 to fall ($4087F8D4) and its interrupt handler claims a 0 there
+    ($4087F9C0).
+  - $03 INTERRUPT FLAGS (G Table 4-27): 4 ASC, 3 SCSI IRQ, 2 /EXP.IRQ,
+    1 slot (any enabled slot line), 0 SCSI DRQ; 7 = any flag enabled.
+    EVIDENCE: the dispatcher writes $82 there (clearing bit 1, the slot
+    flag, VIA style). READING: the flags follow their lines (level); a
+    write clears nothing a line still holds - the RBV has no edge
+    selection (no PCR).
+  - $10 VIDEO: bits 5-3 the monitor sense, read only (EVIDENCE: the
+    driver's Open, $4087F2FE, reads ($10) >> 3 & 7 and treats 1 as the
+    portrait, Table 12-8); 2-0 the depth 0-3 (EVIDENCE: SetMode,
+    $4087F8FC, writes the mode index there); bit 6 READING video off
+    (the start-up code writes $40 before any driver runs; the driver's
+    writes clear it). Sense = 110, the 640 x 480 monitor (Daniel: 640 x
+    480 only).
+  - $12 SLOT INTERRUPT ENABLES, $13 INTERRUPT ENABLES: VIA IER semantics
+    (bit 7 = set or clear the bits written). EVIDENCE: start-up writes
+    $13 <- $7F (all off), $12 <- $FF; the driver writes $12 <- $C0 to
+    enable the video's bit 6 and $40 to disable it.
+  - $01, $11: kept as written (READING: not decoded by anything found).
+  THE VIDEO INTERRUPT: the SE/30's rule (UI6's latch, se30_video.v),
+  by the documented analogy: a latch set at the vertical sync's start
+  and held clear while $12 bit 6 is 0 - the driver's handler disables
+  bit 6 before it runs the VBL tasks and re-enables it after. $02 bit 6
+  reads 0 while the latch is set or vertical sync is on (so the driver's
+  wait-for-VBL works with the interrupt off).
+  60.15 Hz: to VIA1 CA1, every 16.63 ms (G Table 4-15's v2VBL is the
+  parity test on the IIci: the tick is the RBV's own).
+  THE CLUT DAC: a Bt478 at $50F24000, RS2-0 on A4-A2. EVIDENCE: the
+  driver's GetEntries writes the index to +$0C (RS 011, read address)
+  and reads three bytes from +$04 (RS 001, colour data). Write address
+  +$00, pixel mask +$08. 8-bit colours (the driver stores each byte
+  as the component's high and low byte). The RBV hands the DAC the pixel
+  with its unused high bits 1: 1 bpp uses entries 254-255, 2 bpp
+  252-255, 4 bpp 240-255 (EVIDENCE: the driver's per-depth limits and
+  offsets at $4087F2B0/$4087F2B4).
+  VIDEO (G Tables 12-5/12-6, pp.413-415): 640 x 480, 30.24 MHz, 864 x
+  525 (HFP 64, HS 64, HBP 96; VFP 3, VS 3, VBP 39), 66.67 Hz. The FIFO
+  of 16 longs in two halves; a half emptied asks the MDU for 8 longs.
+  The screen buffer is bank A from physical 0, rows contiguous (the
+  MDU restarts the address at the frame's end, G p.413): 80 x 2^depth
+  bytes a row. The dot clock: an enable on clk_sys, 378/625 of 50 MHz
+  = 30.24 MHz exactly (READING: the MiSTer scaler takes ce_pix; the
+  analog output gets one clk_sys of jitter).
+  THE MDU'S SIDE: a video burst holds bank A for 20 CPU clocks (5 + 7
+  x 2 page-mode beats + 1 precharge, the 5-2-2-2 figures' rate); a CPU
+  bank-A cycle waits for it, bank B, ROM and I/O never (G p.413). The
+  longs themselves come from the SDRAM's second port at its own pace -
+  the MDU models the contention, the SDRAM delivers. The 8 bpp gap of
+  Table 12-4 (51 % against 64 %) stays OPEN, measured by the bench.
+  FILES: rtl/iici_rbv.v (registers, interrupts, timing, FIFO, shifter,
+  CLUT); iici_mdu.v gains the video port; sim/rbv (iverilog) holds the
+  registers, the interrupt, the timing and the pixels.
+  BUILT AND BENCHED (2026-11-13):
+  - sim/rbv (iverilog, ~1 min): PASS 35 - data B, $02/$03/$12/$13 as
+    above, the sense, the video latch (set at sync only with $12 bit 6,
+    cleared by $40), 864 x 525 dots at 66.667 Hz, HS 64 dots, VS 3
+    lines, the Bt478 write/readback, and a whole frame at 1 bpp and at
+    8 bpp each dot its CLUT entry with the FIFO never dry. Two planted
+    defects (the 1 bpp pixel without its high 1s; the latch ignoring its
+    enable) each fail it.
+  - sim/mdu: PASS 76 - plus a bank-A read waiting for a video burst
+    (within 20 clocks), a bank-B read not, the bursts 8 longs apart from
+    the base.
+  - sim/iici: PASS 12 - the RBV in the machine (the stand-in gone): the
+    ROM's run unchanged (the same 6 RBV accesses, every RAM cycle its
+    documented length), 153 video bursts beside it, 138 bank-A cycles
+    behind one, the FIFO never dry, the first vertical sync. The RBV's
+    counters start at vertical blanking after reset so the first frame's
+    FIFO is full (from line 0 the first dot found it empty).
+  NOT YET: the video interrupt and the driver's SetMode/SetEntries under
+  the real ROM (the bench's run ends in the RAM tests, before any driver
+  opens); Table 12-4's contention percentages measured; the scaler path
+  (MacIIci.sv) and the SDRAM's video port.
+- *THE PORTRAIT DISPLAY (2026-11-13; Daniel: "Please add it now. It would
+  be a nice differentiator from the IIcx. We should have it in the first
+  release." - this supersedes his "640 x 480 only at this stage").* The
+  IIci's built-in video drives Apple's 15" Portrait Display (monochrome)
+  with no card: sense 001 (G Table 12-8; the driver's Open treats sense 1
+  as the portrait, $4087F30C). G Tables 12-5/12-6, 640 x 870: dot clock
+  57.28 MHz, 832 dots a line (FP 32, HS 80, BP 80), 918 lines (FP 3, VS
+  3, BP 42), 68.85 kHz, 75.0 Hz; 1, 2 and 4 bpp (Table 12-4: no 8 bpp).
+  DESIGN:
+  - An OSD choice, latched at reset (the ROM reads the sense once, at
+    start-up, as a real IIci with its monitor swapped): the sense the RBV
+    reports at $10 and the timing it runs.
+  - The video side of the RBV on its own clock, clk_vid = 57.28 MHz: the
+    portrait takes a dot every clock; 640 x 480 a dot on 189 of every 358
+    (30.24 MHz exactly; the scaler takes ce_pix). 57.28 MHz is above
+    clk_sys's 50, so no enable of clk_sys could make it.
+  - The crossing: the FIFO becomes a dual-clock FIFO (16 longs, Gray
+    pointers): written in clk from the MDU's bursts, read in clk_vid.
+    The frame restart is a handshake: at vertical blanking the video side
+    asks; clk's side, once no burst is under way, restarts the MDU's
+    address (vid_frame) and stops asking for bursts; the video side
+    empties the FIFO (its read pointer to the write pointer) and lets the
+    filling start. The registers stay in clk; depth, video off and the
+    monitor reach clk_vid through two flip-flops (they change only
+    between frames); vertical sync comes back the same way for the
+    interrupt latch and $02. The CLUT: written in clk, read in clk_vid
+    (a dual-clock M10K), and a copy read in clk for the DAC's readback.
+  - The monochrome monitor shows what the DAC drives (READING: the driver
+    sets its flag for sense 1 at Open and loads greys; the core outputs
+    the CLUT's colours unchanged).
+  - The PLL: clk_vid from the main PLL (the IIcx's dot-clock lesson,
+    KNOWN ISSUES 24) - the MacIIci top's step. Analog VGA at 68.85 kHz is
+    no standard mode; HDMI through the scaler shows the 870 lines
+    pillarboxed.
+  - Bandwidth: Table 12-4's 13/26/65 % of bank A at 1/2/4 bpp - the
+    MDU's contention model needs no change, the bursts come faster.
+  BUILT (2026-11-13): iici_rbv.v's video side on clk_vid, the dual-clock
+  FIFO and the frame handshake, the two monitors' numbers; iici_machine.v
+  takes clk_vid and `portrait`.
+  - sim/rbv runs both monitors (PORTRAIT=0/1), PASS 35 each: the
+    portrait 832 x 918 dots, 640 x 870 shown, HS 80, VS 3, 75.0 Hz (74.996
+    to the bench clock's rounding), sense 001; whole frames at 1 and 4
+    bpp, every dot its CLUT entry, the FIFO never dry across the
+    crossing. Planted: a wrong portrait HS width and the frame
+    handshake's FIFO flush removed - each fails it.
+  - sim/iici both monitors, PASS 12 each; the ROM's run unchanged. The
+    portrait's load shows already at 1 bpp: 501 video bursts against 149
+    in the same stretch, 468 bank-A cycles behind one against 130. The
+    bench now tags a cycle the MDU held at any clk (it looked at phi1
+    edges only and missed a burst's last clock - 2 and 4 writes counted
+    "off" that had waited for it).
+  NEXT for it: the OSD option and clk_vid's PLL output in the MacIIci
+  top; the ROM's driver with the portrait (sense 001) on the board.
+- *THE MacIIci TOP AND ITS SDRAM (2026-11-13; Daniel: "Yes, the top
+  next"). Design question first: the controller's clock.*
+  THE BUDGET: the KCLK wrapper puts AS* and ECS* on the same edge (P0);
+  the MDU terminates a 5-clock read at its phi2 edge 2.5 CPU clocks on
+  (P0 + 100 ns) and the wrapper takes the data at the phi1 edge after
+  (kc_end: P0 + 110 ns). The request reaches the controller from clk_sys
+  registers (kb_addr) through the MDU's decode.
+  se30_sdram's pipeline (94 MHz, proven on the board: the trained
+  capture, the A12/A11 mask, single-location writes, pins loaded a clock
+  ahead): sample, ACTIVE, READ after tRCD (AS4C32M16SB-7: 21 ns), CL,
+  the capture, dq_w, dq_m, cpu_rdata.
+  - At 100 MHz (2 x clk_sys): tRCD 3 clocks, CL2: the data in cpu_rdata
+    about 11 clocks = 110 ns after P0 - not before the wrapper's edge.
+    Every RAM read would be 6 clocks, not DC3's 5.
+  - At 150 MHz (3 x clk_sys): tRCD 4 clocks, CL3 (the -6/-7 chips' CL2
+    stops at 133 MHz): the data about 14 clocks = 93 ns after P0 - in
+    time, IF the MDU terminates at P0 + 100 on the controller's word that
+    the data will be there by the next edge ("acknowledge ahead"; the
+    wrapper takes it 10 ns later). se30_sdram at 150 MHz failed by 2.2
+    ns (internal) and 1.1 (capture) in the KCLK vehicle: it was built for
+    94 MHz, so this is a new controller derived from it, its decisions
+    registered a clock ahead for 6.67 ns, the capture phases re-derived
+    (a 150 MHz CL3 eye is about 3.8 ns), the training kept.
+  - The PLL: one VCO for clk_sys 50, clk_k 25, clk_mem 150 and its three
+    shifted copies, and clk_vid: 1200 MHz gives 50/25/150 exactly and
+    57.14 MHz for clk_vid (/21; Table 12-5's 57.28 less 0.24 %: the
+    portrait at 74.83 Hz; 640 x 480's 30.24 MHz exact from it as 1323 dots
+    in 2500 clocks). Phase steps 104 ps.
+  - The video port in the same controller: a burst of 8 longs (16 words,
+    eight READs in one row). A CPU read that meets one in the SDRAM waits
+    for it - on the real IIci a bank-B access never waits for video (G
+    p.413): late cycles, counted by dbg_late; the bank interleave that
+    would hide them is a later refinement.
+  DANIEL (2026-11-13): "150 MHz, exact timing"; then "You can proceed to
+  the compile, when ready".
+  BUILT:
+  - rtl/iici_sdram.v: se30_sdram's controller (its lessons kept) at 150
+    MHz, CL3, MODE $0231, tRCD 4, the MDU's ports: m_req sampled on the
+    first clk_mem edge, ACTIVE at 2, READ at 6; a single long's
+    acknowledge on its low word's own clock (14), held three clocks so
+    exactly one clk_sys edge (15) sees it; a burst's four READs two clocks
+    apart, the line in wrap order, the longs out three clocks apart; the
+    video's eight READs; writes posted (two WRITEs, acknowledged at the
+    first); two AUTO REFRESH in each MDU window, a forced one if the
+    windows stop; the training at the new clocks. FOUND ON THE BENCH: at
+    150 MHz the board's delays (clock out, tAC, data in) are 2.4 clocks,
+    one more than at 94 MHz - RD_LAT 7; the acknowledge-ahead was not
+    needed once the first long leaves on its own clock.
+  - sim/sdram_iici (iverilog): PASS 11 - the training (both captures clean
+    in the model; with A moved out of the eye it chose B and read right),
+    a read acknowledged at the fifth clk_sys edge, masked writes, write/
+    read pairs back to back, a burst 5-2-2-2 in wrap order, a video burst
+    of eight, the refresh window; the chip model's datasheet checks clean
+    at tCK 6.667 (sim/sdram_model.v's tAC is now a parameter, default
+    6.0: sim/sdram's bench unchanged and passing). A bench lesson: an
+    assign's delay is inertial, and at 150 MHz it swallowed the 3.33 ns
+    clock half-periods behind 4 ns - transport delays only.
+  - rtl/pll_iici (one VCO, seven outputs as above; capture phases A =
+    clk_mem - 1.15 ns, B = - 2.60 ns, PROVISIONAL), MacIIci.sv (lean: no
+    probe deck; OSD memory 16/4 MB on any module, 8/32 MB with bank B on
+    64 MB and up; the monitor; soft power as the IIcx's), MacIIci.sdc,
+    MacIIci.qsf (the IIcx's settings, files_iici.qip), MacIIci.qpf.
+  - sim/iici SDRAM=1: the IIci ROM through iici_sdram and the chip model
+    (ROM preloaded): PASS 12, to the same RAM-test fill (11,176 cycles);
+    98 terminations late (0.88 % of bus cycles) - reads that met a video
+    burst in the shared chip, as predicted above; bounded by a check (< 2
+    %), the bank interleave still the cure. Behavioural memory: PASS 12.
+  - Analysis & Synthesis (QUARTUS_REVISION=MacIIci build_only.sh --check,
+    10 min): 0 errors; 78,021 logic cells, 1,841 RAM segments, 8 PLLs.
+  NEXT: the full compile; then sta_corners for the capture phases.
+  THE COMPILES (2026-11-13; Daniel: "Please go ahead with the fix, the
+  bench and the compile", then "If this compile fails, then do not proceed
+  with another one"):
+  1. Did not route: clk_k (8,777 registers) and clk_vid went to REGIONAL
+     clocks - the kernel confined to one quadrant (the congestion was in
+     it) and skewed against clk_sys (3 ns of hold padding). Fixed: GLOBAL
+     CLOCK on outclk_wire[5] and [6] in MacIIci.qsf.
+  2. Routed, -2.025: the SDRAM's arbitration into sd_addr's I/O cells
+     (-2.0), three capture bits' dq_q -> dq_w (-1.6). Fixed: the other
+     requests chosen a clock ahead (o_*), busy_z, ref_force.
+  3. LogicLock regions for dq_w: NOT IN THE LITE LICENCE ("Current license
+     file does not support LogicLock regions"), removed by Quartus; the
+     fitter then crashed (access violation). Regions taken out.
+  4. -1.580: seq / init_cnt comparisons into the pins' registers; dq_q ->
+     dq_w of three far-edge pins (X82, X60) - the fitter puts dq_w at the
+     core (47,35), right for the half-period dq_w -> dq_m hop.
+  5. -1.555 (23:50; 38,687 ALMs): flags registered from seq_n/init_n; the
+     capture chain one longer (dq_x); the MDU's request sampled on the
+     second edge (multicycle); m_soon three clocks before a read's first
+     long and the MDU terminating on it, the CPU taking the long live at
+     the wrapper's edge (the KCLK wrapper takes data a clk after the
+     termination) - reads stay 5 clocks with the data at clock 16 of 18.
+     LEFT: the CPU decision (m_pend, m_new, state) -> sd_addr[8], -1.56:
+     sd_addr's ~10-source mux itself; dq_q[11] -> dq_w[11], -0.35 (pin
+     AE23, the far corner). Everything else met: the clk_k/clk_sys holds
+     now positive, the kernel, MDU, RBV, FPU.
+  STOPPED here (Daniel's rule). PROPOSED NEXT, for Daniel: (a) one
+  pipeline register in front of every SDRAM pin (command, address, bank,
+  data, enable) - each I/O register fed by one fabric register, the cost
+  one clock everywhere, covered by m_soon's slack (data at 17 of 18); (b) a
+  location assignment for dq_w[11] and dq_w[8] beside their pins (X81,
+  Y1-4: compile 4 had registers there) - Lite allows single-node locations.
+  COMPILE 5 REVIEWED PATH BY PATH, AND THE FIX (2026-11-14; Daniel: "review
+  the work done by the previous session, and find a solution to the failed
+  timing"; quartus_sta over compile 5's netlist, both slow corners, every
+  failing endpoint):
+  - WHAT REALLY FAILED (item 5's LEFT named two of six groups; 90 endpoints
+    on clk_mem at slow 100C):
+      sd_addr -1.555, cmd -1.268, sd_ba -0.893: the pins' registers.  The
+        logic is three LUTs (3 ns); the rest is 4.7-4.9 ns of ROUTE - the
+        controller is at the core's centre (X40-46, Y22-27), the pins at
+        X68-89, Y0-6.  Any logic in front of an I/O-cell register fails.
+      dq_m -> dk_rdata -0.752, -> tr_good (the training's compare) -0.344,
+        -> vb / mb -0.21: dq_m is on clk_mem's FALLING edge, so its
+        consumers have 3.33 ns; dk_rdata sits at Y65 (3.0 ns of route).
+      state.S_DK -> state.S_IDLE -0.653: the disk read's seq comparison,
+        dragged to Y66 with dk_rdata.
+      dq_q[11] -> dq_w[11] -0.346: dq_w at X48 for the short hop behind it
+        (the I/O cell's clock is 1.5 ns later than the fabric's: 5.1 ns).
+      clk_sys -> clk_k, slow -40C ONLY, -0.107 (22 paths, one endpoint):
+        p_rcred -> kk_pgo_pt, the pace's budget, 19.2 of 20 ns.  "Everything
+        else met" was the slow 100C summary.
+  - THE PROPOSAL ABOVE, JUDGED: (a) is right for the pins but not enough -
+    compile 6 would have failed by about -0.75 on dq_m's consumers, with the
+    read's spare clock already spent; (b) is not needed.
+  - THE FIX (uncommitted on iici; no location assignment, no seed):
+    1. rtl/iici_sdram.v: the sequencer decides cmd_p / addr_p / ba_p; cmd,
+       sd_addr and sd_ba are loaded from them and nothing else; the data pins
+       through dq_mid to stay beside their command.  The pins one clock
+       later.
+    2. The capture chain is dq_q, dq_w, dq_m (falling), dq_p (rising): every
+       consumer reads dq_p with a whole period; dq_m -> dq_p is a bare hop.
+       dq_x is gone - so the read is ONE clock later, not two: RD_LAT 9, the
+       long on m_rdata at clock 17 of 18, m_soon at 14 (the clk_sys edge at
+       15 sees it).  STA already timed m_rdata -> the wrapper in one clk_mem
+       period, so nothing is given up; no spare clock is left.
+    3. seq's remaining comparisons registered (f_sW, f_rd, f_rdq, f_rdq1,
+       f_soon); the training's read step one clock longer (takes at 13, 14).
+    4. rtl/tg68k/tg68k.v (KCLK only): pq_tail's two saturations in series
+       made one sum beside p_tail_s - min(63, min(63, a) + b) = min(63, a +
+       b); old against new identical over 20,000,000 vectors (iverilog).
+    5. scripts/sta_corners_iici.tcl: dq_m -> dq_p and dq_p -> consumers.
+  - BENCHES: sim/sdram_iici PASS 11 (m_soon at the fifth clk_sys edge, the
+    long at the sixth, the burst 5-2-2-2, the model's datasheet checks
+    clean); sim/mdu PASS 78; sim/iici SDRAM=1 PASS 12 (11,176 memory cycles
+    as before, 99 late against 98), behavioural PASS 12.  Analysis &
+    Synthesis: 0 errors (10 min 47).
+  6. COMPILE 6 (Daniel: "Yes, compile 6"; 26 min, 38,788 ALMs): NOT MET,
+     -2.048.  clk_mem itself 90 failing endpoints -> 1 (-0.035: oe_mid, ONE
+     register for sixteen dq_oe cells from X36 to X82).  But the fitter
+     moved the whole controller to the CPU's side (X18-27, Y27-49) and
+     dq_w with it: dq_q -> dq_w 6.3 ns of route, -2.03 (four bits), while
+     dq_w -> dq_m had +0.5 and dq_p -> consumers +1.5 to give.  Small ones:
+     p_rcred -> kk_pgo_pn -0.067 (slow -40C; item 4 above gained 0.04),
+     kernel opcode_pc -> p_pc HOLD -0.114 at every corner (clk_k -> clk_sys,
+     skew 0.87), ascal -0.220 (-40C, KNOWN ISSUES 6).
+  7. THE CAPTURE, FIRST REAL READING - THE WALL (scripts/sta_corners_iici;
+     MacIIci.sdc's capture branch had never run: set_multicycle_path has no
+     -to_clock - now by destination clock).  Setup + hold of the capture, which
+     no phase can change:
+        slow 100C -0.11   slow -40C +0.06   fast 100C +0.96   fast -40C +0.93
+     The chip's word is certain at our pin for 6.67 - (5.9 - 2.5) = 3.27 ns
+     and the I/O cell's capture (clock out, data in, their in-corner spread)
+     needs 3.2-3.4 of it.  The edge each corner wants (before A): slow 100C
+     2.14-2.25, slow -40C 2.51-2.57, fast 3.6-4.9: no phase serves the two
+     slow corners, let alone two phases all four.  At 150 MHz the capture
+     cannot be met on paper with the datasheets' tAC 5.4 / tOH 2.5 - it
+     would rest on the training and on chips better than their sheet.  The
+     fabric paths above are the fitter's; this is not.
+  8. THE WAY OUT, FOR DANIEL (not built): 100 MHz, CL2, WITH m_soon.  The
+     note above ruled 100 MHz out ("about 110 ns after P0 - not before the
+     wrapper's edge: 6 clocks") BEFORE compile 5's m_soon moved the take to
+     P0 + 120.  At 10 ns clocks: the request taken at edge 1 (the path
+     failed 6.67 ns by at most 1.6, so about 8.3), ACTIVE 2, READ 5 (tRCD
+     21 ns = 3), the long on m_rdata at 10 or 11 (100-110 ns) for the take
+     at 120: STILL THE DOCUMENTED 5-CLOCK READ.  The capture eye 10 - (6.5 -
+     2.5) = 6.0 ns (the SE/30's is 6.6, met by 1.4-1.9); every fabric path
+     gets 10 ns, the pins' route included; CL2 at 10 ns is legal for both
+     chips (plan 3.2's table: tCK min at CL2 7.5 / 10).  Cost: bursts and
+     the video's eight longs take half as long again in the chip (the late
+     cycles, 0.89 %, would rise).  To be proved on sim/sdram_iici before
+     any compile.
+  STOPPED here for Daniel: 150 MHz was his choice.
+  THE 100 MHz CONTROLLER AND COMPILES 7 TO 9 (2026-11-14, night; Daniel:
+  "Yes, 100 MHz", then "I am stopping now. Please proceed with the bench,
+  and compile when ready"):
+  - rtl/iici_sdram.v AT 100 MHz, CL2 (MODE $0221; tRCD 3, tRC 7, tRFC 7; its
+    header has the timeline): every input from clk_sys taken at the clk_mem
+    edge that IS the next clk_sys edge (20 ns); a fresh request acts on that
+    same edge (m_fresh: ACTIVE in the pins' registers at 2, no pipeline
+    stage - at 10 ns the logic and the route to the pins fit); READ at 5;
+    BOTH captures after our edge, so dq_q goes straight to dq_r on our next
+    rising edge (no falling-edge transfer, no dq_w / dq_m / dq_p); m_soon at
+    9, the long on m_rdata at 11, taken at 12: THE 5-CLOCK READ.  A long is
+    up exactly two clocks and the next may follow at once: a burst's longs
+    at clk_sys edges 6 7 8 9 (150 MHz: 6 7 9 10).
+  - THE PHASES, from compile 6's measured pin paths (the same pins and
+    cells; the windows of item 7 recomputed for 10 ns, tAC 6.0): the chip's
+    clock clk + 2.50 ns; A = clk + 1.667 (slow silicon), B = clk + 0.3125
+    (fast).  Predicted margins 1.23 / 1.13 / 1.40 / 0.99 ns at the four
+    corners; compile 7's STA read 1.230 / 1.133 / 1.404 / 0.985.
+  - rtl/pll_iici (100 MHz and the three phases), MacIIci.sdc (the 20 ns
+    multicycle on the controller's inputs, phi_q excepted; tAC 6.0; both
+    captures on their second edge; the capture branch now valid), the
+    benches at 100 MHz.  sim/sdram_iici PASS 11, sim/mdu PASS 78, sim/iici
+    PASS 12 with the SDRAM and without: 82 late of 11,176 (0.73 %; 150 MHz
+    had 99).
+  - COMPILE 7 (31 min): the capture MET at every corner, the SDRAM's pins
+    +2.4 / +1.3, every hold positive.  NOT MET, -2.402 - not the SDRAM: the
+    11-12 block's "THIN" kernel -> wrapper takes (clk_k -> clk_sys, 20 ns),
+    never hardened and 2.5 ns worse with the kernel placed elsewhere:
+    berr_hold's release -2.40, k_dout -> pb_dout / pb_lanes -1.17; and
+    dq_q -> dq_r -0.34 on two bits (dq_r placed at the core while its
+    consumers had 2.4 ns to spare).
+  - THE TAKES HARDENED (rtl/tg68k/tg68k.v, KCLK only):
+    1. berr_hold's release through a clk_k register (kk_bclr), applied at
+       the phi2 edge; kk_bh, the kernel's copy, releases at the kernel's
+       edge as before; a bus error set at that phi2 edge wins.
+    2. a posted write's data through a clk_k register (kk_dout) into
+       pb_dout / pb_lanes at the phi2 edge after the take (pb_ld), kb_dout
+       taking k_dout itself at the kernel's edge, as it does for every other
+       write.  (Compiles 8-9 took it at the kernel's own phi1 edge instead;
+       the analyzer still times that clk_k -> clk_sys path at 20 ns, and
+       compile 10 missed on it - see below.)
+    3. (after compile 8) p_tail_q: the tail a release leaves, registered at
+       the phi2 edge before it from the credits' next values - the head of
+       p_rcred -> kk_pgo_pt / pn, 19.2 of 20 ns in every compile (-0.107,
+       -0.067, -0.161 at slow -40C).  The first try (item 4 above: the two
+       saturations side by side) is withdrawn: the sums still chained.
+    PROOF: sim/system KCLK=1 BURST=1, six runs (plain, cachewa, burston,
+    berrtest, timetest, tracetest), the kernel's inputs traced on HEAD's
+    wrapper and on this one: IDENTICAL, 0 hunks in each (timetest 431,557
+    lines), all six PASS - done twice, after 1-2 and after 3.
+  - MacIIci.sdc: for the FITTER only, dq_q -> dq_r asked 1 ns tighter
+    (set_max_delay 7.3 under quartus_fit), so dq_r is placed by the pins'
+    side; the analysis keeps the true relationship.
+  - COMPILE 8 (31 min): one path left, p_rcred -> kk_pgo_pn -0.161 at slow
+    -40C (+0.52 at slow 100C) -> item 3.
+  - COMPILE 9 (34 min, 39,211 ALMs): TIMING MET AT EVERY CORNER.  Worst
+    setup +0.223 (ascal, the framework's), worst hold +0.116.  Ours: clk_sys
+    +1.658, clk_mem +0.601 (dq_q -> dq_r), clk_k +1.527, the SDRAM's pins
+    setup +2.447 hold +1.282, dq_r -> consumers +2.4.  The capture (setup /
+    hold, the met one at each corner): slow 100C A 1.230 / 1.394, slow -40C
+    A 1.662 / 1.133, fast 100C B 2.286 / 1.404, fast -40C B 2.681 / 0.985.
+    output_files/MacIIci_compile9_100mhz.rbf (md5 38bc314d...), from an
+    UNCOMMITTED tree, not stamped.
+  - FOUND IN COMPILE 9's REPORT (there since compile 1): "analyzing 2
+    combinational loops as latches" - iici_rbv's port_s[2] and vc[7], reset
+    to a SIGNAL's value (portrait), which Quartus builds as latch loops the
+    analyzer cannot time.  Fixed: reset to constants, the first clk_vid
+    clock loads them (v_init) - the same start one clock later.  sim/rbv
+    PASS 35 x 2.
+  - COMPILE 10 (the RBV fix; latch loops 0): the fitter died first with
+    "Fatal Error: Access Violation" at placement (db + incremental_db
+    removed, rerun).  The rerun: -0.476 on k_dout -> pb_dout / pb_lanes
+    (item 2's phi1-edge take is a 20 ns path to the analyzer, and this
+    placement did not carry it) and ascal -0.015 (the framework's).
+    -> item 2 as it now reads: no path from the kernel reaches a clk_sys
+    register except through a clk_k register.  PROOF repeated on the six
+    runs: kernel-input traces IDENTICAL to HEAD's wrapper, 0 hunks each, six
+    PASS; sim/iici SDRAM=1 PASS 12 (88 late of 11,176).
+  - COMPILE 11 (33 min, 38,934 ALMs): TIMING MET AT EVERY CORNER, no latch
+    loops.  Worst setup +0.150 (ascal's o_line0 -> o_vpix, the framework's,
+    slow 100C; +0.177 at slow -40C), worst hold +0.079 (pll_hdmi_adj, the
+    framework's).  Ours: clk_mem +0.469 (dq_q -> dq_r on A), the SDRAM's
+    pins setup +2.447 hold +1.282, dq_r -> consumers +2.46 / +0.32.  The
+    capture (setup / hold; scripts/sta_corners_iici.tcl): slow 100C A
+    1.230 / 1.394 (B -0.124), slow -40C A 1.662 / 1.133, fast 100C B
+    2.289 / 1.404 (A 3.642 / 0.051), fast -40C B 2.681 / 0.985 (A hold
+    -0.369) - one of A and B met at each corner with >= 0.985 ns, as
+    designed; the training picks.
+    output_files/MacIIci_compile11_100mhz.rbf (md5 5a1fc772...), from an
+    UNCOMMITTED tree, not stamped, NOT on the board.
+  - STATE: nothing committed (iici at 1f7f189, not pushed).  NEXT, on
+    Daniel's go: commit; the board (first IIci boot: the capture training's
+    choice, the RBV's picture, the portrait display).  Before any merge to
+    dev: tg68k.v is shared - the SE/30 and IIcx builds must come out
+    identical (the edits are KCLK-only).  Watch: the framework's ascal path
+    sits at 0 +- 0.2 ns from compile to compile (KNOWN ISSUES 6's class);
+    a miss there alone is the placement's, not this work's.
+  - THE IIci's RELEASE: ITS OWN MiSTer-devel REPO (Daniel 2026-11-14).
+    Its ROM is boot0.rom (512 KB) in games/MACIICI, with the shared
+    boot2.rom.  This repo's releases/ cannot carry it: the distribution
+    copies every undated releases/ file to every home folder of the repo,
+    so the SE/30's 256 KB boot0.rom would land in games/MACIICI and load as
+    the IIci's ROM; Main sends only boot0-3.rom (boot.rom only when no
+    boot0.rom loaded) and all four names are taken here.  So: development
+    stays in this repo (branch iici); the public release tree is a separate
+    repo whose releases/ holds MacIIci_<date>.rbf, boot0.rom (the IIci's),
+    boot2.rom, and its own row in the wiki's Cores list (home MACIICI).
+    The core needs no change.  Not created yet.
+
+  THE FIRST BOARD BOOT (2026-11-14, Daniel at the board; compile 11's rbf):
+  - SEEN: yellow for a second, black for a while, the chime, two clicks
+    from the speaker, then a plain grey screen (no rounded corners), no
+    pointer, nothing more.  Files: games/MACIICI/boot0.rom (the 512 KB
+    IIci ROM) and boot2.rom (the ADB firmware, the SE/30's file); no third
+    ROM, no PRAM image needed.
+  - THE BENCH COULD NOT REACH IT: sim/iici stops in the RAM tests' fill,
+    ~55 bus cycles a second; the stop is millions of cycles on.
+  - THE ROM's ORDER (MAME maciici, headless, the software's sequence only:
+    C:\temp\Mac\mame, roms/maciici split from the 368CADFE image; scripts
+    in the session scratchpad): the chime at 0.16 s, BEFORE the RAM tests
+    (1.0-4.2 s); then SCC, VIA timers, SCSI, SWIM, RBV tests; 5.30 s the
+    start-up proper; 5.37 s the video driver (in RAM, from the ROM's
+    sRsrc) writes $12 <- $40; 5.90 s $12 <- $C0; then its wait-for-VBL
+    twice (5.906, 5.914 s); the ROM enables the slot interrupt in $13
+    ($82) only at 7.70 s.
+  - PROBES IN THE IIci TOP (MacIIci.sv "PROBES", USE_DBG_PROBES in
+    MacIIci.qsf, scripts/read_probes_iici.tcl; iici_machine dbg_int,
+    iici_rbv dbg_reg): PBLD PIFA PLAS PACT PSTA PIRQ PREG PINT PLAT.
+    Build probes1 (36 min, 39,213 ALMs): ours met; ascal -0.231 at slow
+    -40C, -0.052 at slow 100C (the framework's, KNOWN ISSUES 6's class).
+  - THE BOARD's ANSWER: the CPU alive, ~1.25 M bus cycles a second, all
+    reads of $50026002 (the RBV's $02) from code in RAM at $55570, no
+    fetches (the loop runs from the cache); $02 = $BF (bit 6 low: the
+    video's bit held), slot IER $7F, IER $08, IFR $02, level-2
+    acknowledges 0, level-1 237, IPL* 6 with the CPU masked; D6 0,
+    D7 $00030005; 23 bus errors; the capture training chose A (A and B
+    both clean); 571 late memory cycles.
+  - THE CAUSE: the driver's wait-for-VBL (ROM driver, in RAM at $56C6 in
+    MAME's layout): ORI #$700,SR; loop while $02 bit 6 is 0; loop while it
+    is 1; restore SR.  It runs twice in a row at the driver's open, before
+    the ROM has enabled the slot interrupt in $13 - so no handler can have
+    written $12 between them.  Our RBV held bit 6 low from the first
+    vertical sync until $12 bit 6 was written 0 (the SE/30's UI6 latch,
+    "by the documented analogy" in THE RBV): the second wait's first loop
+    never ends.  The Guide is silent on how the bit is held (ch. 4's VIA2
+    tables give only the slot interrupt's OR).
+  - THE FIX (rtl/iici_rbv.v): the latch is also released at the end of
+    vertical blanking (vblk_v through two flip-flops, as vertical sync
+    comes).  $12 <- $40 still clears it (the handler's write before the
+    VBL tasks), so the handler's $12 <- $C0 cannot re-interrupt in the same
+    blanking.  READING: when the real bit returns high (the end of sync or
+    of blanking) is documented nowhere we have; the ROM needs only that it
+    does.  sim/rbv: three new checks (the driver's two waits in a row; bit
+    6 high after blanking with $12 on) - 38 x 2 PASS; on HEAD's RBV the
+    same bench FAILS 2 (planted).  sim/iici PASS 12.
+  - BUILD probes2 (the fix + the probes; 36 min, 39,413 ALMs): TIMING MET
+    AT EVERY CORNER, worst setup +0.212, worst hold +0.073, the capture
+    >= 0.985, no latch loops.  output_files/MacIIci_probes2.rbf (md5
+    4628f232...), from an UNCOMMITTED tree, not stamped.
+  - ON THE BOARD (probes2): THE DISK WITH THE QUESTION MARK - the whole
+    start-up runs.  Probes there: level-2 acknowledges 67 a second (the
+    video's interrupt), level-1 ~142 a second, IER $02, no pending flags,
+    the idle loop at $4080786C.  The pointer is drawn but does not move.
+  - THE POINTER: the ADB keyboard and mouse (se30_adb_dev.v) and the clock
+    chip (se30_rtc.v) count clk itself, with the SE/30's 31.3344 MHz as
+    their parameters' default (CLK_KHZ 31334, CLK_HZ 31,334,400), and
+    iici_machine.v instantiated them without it at 50 MHz: every ADB time
+    1.6 times short (the devices' cells, their response time, their read
+    of the transceiver's bits), the clock's second 0.63 s.  Fixed:
+    CLK_KHZ 50000 on both devices, CLK_HZ 50,000,000 on the clock.
+    Everything else in the machine runs on c16_en or its own parameter
+    (the MDU's C16_NUM / C16_DEN, the NuChip's 1/5); rtl/scsi.v's CD audio
+    engine, the one other raw-clock count, is not in this repository.
+    sim/iici PASS 12 (it does not reach the ADB: the board is the test).
+  - DISKS ON probes2 (Daniel): the work disk on Mount SCSI-0 (the one the
+    SE/30 and the IIcx boot) - nothing, the question mark stays; a floppy
+    (System 6.0.8 / the 800K Disk Tools, which is 6.0.7 - both within the
+    IIci's 6.0.4+) starts and ends in a Sad Mac 0000000F 00000001 (a bus
+    error).  At the question mark the ROM sits in its selection's wait for
+    BSY ($4080786A: the IDs with no disk time out), so the probes cannot
+    say whether ID 0 answered; bus errors there 23 with no disk, 21 with
+    the SCSI disk mounted.
+  - BUILD probes3 (the ADB / clock fix + PBE0-2, the last three bus
+    errors {FC, R/W*, address, last fetch}; 36 min, 39,416 ALMs): ours
+    met, ascal -0.137 at slow -40C.  ON THE BOARD: the pointer moves (the
+    ADB fix works for the mouse); the keyboard not yet tried.
+  - THE SAD MAC (probes3): the fatal bus error is a WRITE to $500FFFFE,
+    last fetch $4080F030 (the two after it are the Sad Mac's own
+    $50021C00 probes).  $4080F02A-2E, the File Manager's queue start:
+    MOVEA.L PMSPPtr($386),A6 / CLR.W -2(A6) - so PMSPPtr = 0, the write at
+    logical $FFFFFE, which the 24-bit map sends to $500FFFFE.  PMSPPtr is
+    set by the ROM's InitFS ($4080F368): it clears $340-$3E1, then makes
+    five _NewPtrSysClear calls, leaving at the first failure ($4080F452)
+    with PMSPPtr still 0.  MAME, the same floppy (software's sequence
+    only): InitFS at 26.8 s sets PMSPPtr $7C22, SysZone $2000, MemTop
+    $800000; no write to $500FFxxx ever; logical 0 is physical $50000
+    (the screen buffer first in bank A).  So on the board a system-heap
+    allocation FAILED in InitFS: wrong memory contents or a wrong
+    computation, not a missing device.  The SCSI boot may die the same
+    way more quietly (not shown).
+  - THE EXPERIMENT (build probes4, compiling): PCFG, a JTAG source into
+    iici_machine's dbg_cfg: {posted writes off, CDIS*, instruction cache
+    off, data cache off} (scripts/read_probes_iici.tcl cfg <hex>, then
+    the OSD's reset).  The floppy boot with each: which switch removes the
+    Sad Mac names the side - the write pending buffer (this session's
+    kk_dout / pb_ld take), the caches and their bursts (the IIci's new
+    path), or neither (memory, the MDU).
+  - probes4 (39,549 ALMs; ours met, ascal -0.188 at slow -40C) ON THE
+    BOARD: the Sad Mac is the SAME with no switch, with posted writes off
+    (PCFG 8) and with the caches off (PCFG 4): the same write to
+    $500FFFFE from $4080F030, 24 bus errors each time.  So NOT the write
+    pending buffer, NOT the caches or their bursts; deterministic.  MAME
+    boots the same floppy with 16 MB and with 4 MB from an empty PRAM
+    (PMSPPtr $7C22 both), so not the RAM size or the PRAM either.
+  - THE BUS TRACE (build probes5, compiling): PTRC / PTRS / PTRD in
+    MacIIci.sv - a ring of 8192 bus cycles {bus error, FC, R/W*, SIZ,
+    address, data} on clk_sys, frozen `post` cycles after a JTAG-set
+    trigger (a fetch of a long, any cycle at a long, a bus error);
+    scripts/read_trace_iici.tcl arm / status / dump.  With PCFG 4 every
+    fetch and data access is on the bus.  First use: arm fetch 4080F368
+    (InitFS), the floppy boot, and read which _NewPtrSysClear fails and
+    on what.
+
+  APPLE'S SPECIFICATIONS OF THE RBV AND THE MDU (Daniel, 2026-11-14;
+  C:\temp\Mac\Docs\IIci: CI_RBV.pdf = drawing 343S1019-A "IC, RAM-BASED
+  VIDEO (RBV), 128-PIN QFP", 31 sheets of 49; CI_MDU.pdf = 343S1018-A, 57
+  of 58; Apple_Blue_Book_vol2_1989.pdf, 706 pages, NOT YET READ).  Scans:
+  rendered with PyMuPDF and read as images.  They are the documentation
+  the RBV and the MDU were built without; every READING in both is now
+  either confirmed or replaced.
+  - THE RBV (S 6.2), AGAINST OURS:
+    $02 bit 6 "normally follows the level of the internal video's vertical
+    blanking signal" - a level, no latch (the first board bug; this
+    morning's release-at-blanking's-end was still a guess).  Bit 7 reads 0
+    (ours 1).  With VID.3ST it follows the SLOT0.IRQ* pin.
+    $03: the five flags are EDGE-SET latches (ANY.SLOT*, EXP.IRQ*,
+    SND.IRQ* falling; SCSI.DRQ, SCSI.IRQ rising), set whether enabled or
+    not, cleared by writing a 1 with bit 7 a 1 (bit 7 a 0: no effect) -
+    ours followed the lines and ignored writes.  ANY.SLOT* is the OR of the
+    slot lines enabled in $12.  The ROM's dispatcher ($40806EAA) does
+    write $82 there first.
+    $01 always reads 0; $10 bit 2 always 0, bit 7 VID.3ST; $12 reads bit 7
+    as 0, $13 as 1 with bits 5-6 0; reset sets the five data-B outputs to
+    1 and clears flags and enables.  A4, A1, A0 decode the eight
+    registers (as built).  The interrupt levels, the clocks and the
+    monitor types as built.  The driver's handler disables bit 6 in $12
+    and a separate routine re-enables it ~2 ms later - past the blanking,
+    as a level needs.
+    REBUILT to S: rtl/iici_rbv.v's registers and flags; sim/rbv 47 x 2
+    PASS (the flags' edges and clears, the level, the driver's two waits).
+    Its video timing sheets (20-31) are not yet compared.
+  - THE MDU, AGAINST OURS:
+    S Figure 8: $50020000-$50021FFF (the new RTC's window) gets DSACK0*
+    from the MDU - ours bus-errored there, the ROM's $50F21C00 probe.  The
+    ROM's decoder test ($40803082) passes either way (read from its code),
+    so not the Sad Mac.
+    S 6.1.2: two timers on AS*, on C16M: 16 us for $00000000-$5FFFFFFF and
+    $F0000000-$F0FFFFFF, 654 us for the rest - ours was the IIcx GLUE's
+    rule.
+    S Figure 7 / p.20: bank A $00000000-$03FFFFFF, bank B $04000000-
+    $07FFFFFF, $08000000-$3FFFFFFF "not used by the MDU", a bus error -
+    ours ignored A27-A29 and aliased the banks there.  The ROM $40000000-
+    $41FFFFFF; the overlay as built.  Table 8's address multiplexing gives
+    the aliasing by SIMM size as built; the cycle lengths (5, 2-2-2, 4) as
+    built; the screen buffer at the bottom of bank A.
+    REBUILT to S: rtl/iici_mdu.v's decode and timers; sim/mdu PASS 83;
+    sim/iici: ONE bus error now ($58000000), the rest as before.
+  - NONE of these explains InitFS's failed allocation by itself; the
+    trace stays the next step.  The spec changes are NOT in build probes5.
+
+  THE SAD MAC FOUND: THE SDRAM's DISK PORT READ EACH WORD TWICE (2026-11-14).
+  - BUILD probes5 (the bus-cycle ring; 39,916 ALMs): ours met on setup;
+    ascal -0.220 at slow -40C; ONE hold miss of ours, cyc_fc[0] ->
+    kk_ffc[0] (clk_sys -> clk_k), -0.004 / -0.009 / -0.036 at three
+    corners - MacIIci.sdc now asks the FITTER for 0.15 ns more hold between
+    the two clocks (set_clock_uncertainty -hold -add under quartus_fit).
+    The Sad Mac on it is the same (same write, same fetch), so the trace
+    was trusted.  Its read-data column is a cycle stale (the bus sampled
+    while DSACK is asserted: the acknowledge runs a clock ahead of the
+    data); addresses and write data are right.
+  - THE TRACES (Disk Tools.img, a raw 800K image whose boot blocks are
+    right: bbCntFCBs $000A; it boots the IIcx core), caches off:
+    1. trigger at InitFS's exit: the SECOND _NewPtrSysClear fails
+       ($4080F3B4 -> BNE -> $4080F452) after a heap walk of > 8,000 cycles.
+    2. at the first's return: the block's size word written is $8702
+       (MAME: $0EB2, D0 = $000A at InitFS's entry, called from $40801D46
+       with MOVE.W $7A(A6),D0 - the boot blocks' bbCntFCBs).
+    3. / 4. at $40801D3C-44: SysZone's bkLim $EFDC just before (sane); the
+       ROM reads the boot blocks at A6 = physical $450E6C; the long at
+       A6+$78 came back "ile " - the name's tail - so the count read was
+       $6520.
+    5. armed at the question mark on the first access to $450E70, then the
+       floppy mounted: the Sony driver's GCR loop ($4086E31E-78) writes the
+       buffer byte by byte at the right addresses, but the bytes are 4C 4B
+       4C 4B 00 86 00 86 00 00 00 00 06 53 79 73 74 65 20 20 ... for the
+       disk's 4C 4B 60 00 00 86 00 17 00 00 06 53 79 73 74 65 6D 20: a
+       word is the one before it, in places.  The nibbles the SWIM gave
+       (B4 AE A6 A6 FB ...) against the sector's own (B4 AE A6 E7 F6 ...,
+       computed from the image): the DISK STREAM already encodes the wrong
+       words.  So not the CPU, the SWIM, the driver or the ROM: the image
+       as the encoder reads it from the SDRAM.
+  - THE BUG (rtl/iici_sdram.v, S_DK): the disk port's read went back to
+    S_IDLE on its acknowledge's own edge.  The other requests are chosen a
+    clock ahead (o_kind), so in that first S_IDLE clock o_kind still said
+    O_DK - and at 100 MHz the chip is already free then (ACT_BUSY 8 is the
+    read's whole length; at 150 MHz the busy count outlasted it).  The
+    same read was issued AGAIN; its late second acknowledge answered the
+    requester's NEXT word with this one.  The port was tied off in
+    sim/sdram_iici: never benched.
+  - THE FIX: the read stays in S_DK one clock past its acknowledge
+    (f_rdq1), so o_kind is chosen again with the acknowledge set.  The
+    write (acknowledge at f_sR, idle at f_sR1), the download and the video
+    already had that clock; refresh leaves the chip busy.
+    sim/sdram_iici: the disk port driven as se30_flp_loader / encoder
+    drive it - 64 words written and read back in turn, then read among the
+    machine's reads and video bursts.  Before the fix: word n reads word
+    n-1 (FAIL 2).  After: PASS 13.
+  - MISLEADS ON THE WAY (kept so they are not walked again): posted writes
+    and the caches (PCFG 8, 4: the same Sad Mac); the RAM size and the PRAM
+    (MAME boots it at 4 and 16 MB from an empty PRAM); a wrong FCB count of
+    1,312 worked back from two block sizes (the count is $6520).
+  - THE SCSI DISK that does not boot is NOT this port (the SCSI targets
+    take their sectors from the framework's buffer): still open.
+  - BUILD probes6, THREE STARTS (2 h lost):
+    1. with the trace as the KERNEL's beats (tg68k.v's dbg_jtp on clk_k,
+       8192 x 144) and a fitter-only hold margin between clk_sys and clk_k
+       as CLOCKS: the router was still running after 30 min (probes5's
+       took 13) - stopped.
+    2. the margin narrowed to the one hop (set_min_delay cyc_fc -> kk_ffc
+       0.15 under quartus_fit): the router again past 20 min - stopped.
+       The "large amount of routing delay for hold" message (188005, 5-6
+       thousand ns) is in EVERY IIci build, the finished ones too: it was
+       never the sign of the stall.
+    3. the kernel trace taken out, the bus-cycle ring back with its data
+       sampled on every clock AS* is low (the last is the one taken):
+       compiling.  The kernel tap is ~160 signals out of the CPU - the
+       IIcx's JTRACE congestion (SE30_JTRACE_NARROW) again, at 95 % full.
+       dbg_jtp stays a port of iici_machine, unconnected.
+    In it: the disk-port fix, the RBV and the MDU to Apple's
+    specifications, the one-hop minimum delay.
+    RESULT of start 3 (probes6): routed 24 min, ours met on setup
+    (+0.121), HOLD -0.2 to -0.425 at every corner on three hops, din_r <->
+    kk_din (clk_sys <-> clk_k) - not for the board (kept as
+    MacIIci_probes6_HOLDFAIL_do_not_use.rbf).  The MDU's wider decode was
+    not it.  Daniel: long compiles seldom pass timing; take probes out.
+  - BUILD probes7: the bus trace out (IICI_BUS_TRACE, off), the fitter's
+    0.3 ns minimum delay on the crossings into and out of tg68k's kk_*
+    (KNOWN ISSUES 65).  Routed in 6 MIN.  kk_* met; one hold miss left,
+    mdu v_base[14] -> sdram xv_addr[14] (clk_sys -> clk_mem), -0.18 to
+    -0.35; ascal -0.184 at slow -40C.  39,768 ALMs.  Given to Daniel as a
+    test build (md5 06db11ae...).
+  - BUILD probes8: the same margin on clk_sys -> the SDRAM's x* request
+    samplers.  Routed in 6 min.  TIMING MET AT EVERY CORNER: worst setup
+    +0.013 (slow 100C), worst hold +0.078; the capture >= 0.985; no latch
+    loops; 39,768 ALMs.  output_files/MacIIci_probes8.rbf (md5 below),
+    UNCOMMITTED tree, not stamped.  THE ONE FOR THE BOARD: the disk-port
+    fix, the RBV and the MDU to S, the small probes, no trace.
+  - ON THE BOARD (probes8, Daniel 2026-11-14 evening): THE IIci BOOTS
+    Disk Tools.img (System 6.0.7) FROM THE FLOPPY TO THE DESKTOP.  The
+    disk-port fix is confirmed; the RBV and the MDU as Apple specifies
+    them carry a full boot.  NEXT (Daniel's order): the keyboard; a reboot
+    with the work disk on SCSI-0; if that fails, the floppy boot with the
+    SCSI disk mounted - does it appear on the desktop.
+
+  THE SCSI DISK: "THIS DISK IS UNREADABLE" - THE MDU ACKNOWLEDGED A CYCLE
+  FROM THE LAST ONE'S STATE (2026-11-14, evening).
+  - SEEN (probes8, the floppy's System 6.0.7, the work disk on SCSI-0):
+    "This disk is unreadable"; Disk First Aid: "--Disk With Bad Name--
+    (SCSI ID 0 (v7.3.5))" - the driver's version, so the ROM read the
+    driver off the disk; TattleTech: Mac IIci, 25 MHz, both caches, 68882,
+    16 MB, an Extended ADB keyboard (Cmd-A works), SCSI device 0
+    connected, capacity and INQUIRY strings right.  No bus error since
+    start-up (15, the last three the slot probes).  So selection, commands
+    and the ROM's own reads work; data through the disk's driver does not.
+  - WHAT THE SOFTWARE DOES (MAME maciici with the work disk as a CHD, the
+    software's sequence only): the ROM loads the driver with BYTE reads of
+    $50F12060 (the pseudo-DMA window), polling BSR bit 6 for each
+    ($40808D4A-60).  The driver then calls the ROM's BLIND read
+    ($408092A4-B2): eight MOVE.L from $50F06060, the handshake port, in a
+    row - each a long from an 8-bit port, four byte cycles back to back -
+    with byte reads for the ends ($40809288, $408092BE) and MOVE.L writes
+    at $50F06000 ($40808FE4).  The RBV's flags are not in it.
+  - THE BENCH (sim/iici_hs, new): tb_iici_machine with a program in the
+    ROM's place (eight MOVE.L from $50F06060, two MOVE.B, two MOVE.L to
+    it) and hs_forcer.v as the SCSI chip's CPU side: a byte a DACK strobe,
+    DRQ back DRQ_LAT clk after DACK.  BEFORE THE FIX: 34 byte cycles, 33
+    strobes, the eighth long 2C 2C 2D 2E - a byte twice, the rest a byte
+    late.
+  - THE BUG (rtl/iici_mdu.v): the device machine runs on C16M's enable,
+    slower than the gap between two bus cycles at 25 MHz.  AS* can rise
+    and fall again before an enable has taken the old cycle down
+    (as_hi_d marks it), and until then `active` and `done` are the LAST
+    cycle's - but the acknowledge, the read byte and the selects were made
+    from them.  A second byte cycle straight behind a first was
+    acknowledged at once with the first's byte and never strobed.  The
+    SE/30's GLUE cannot do this (its CPU clock IS C16M).  The review's
+    back-to-back check (sim/mdu, three register cycles at 48 phases)
+    PASSED on the bench's own CPU timing and cleared the suspicion
+    wrongly: a seam's bench must be driven by the real wrapper.
+  - THE FIX: act = active && !as_hi_d; the acknowledge, the byte and every
+    select from act.  sim/iici_hs PASS at DRQ_LAT 2, 3, 5, 9, 12, 20, 30,
+    40 (reads and writes: 34 + 8 strobes, every byte once and in order);
+    sim/mdu PASS 84.
+  - BUILD probes9 (the fix; the trace out; 39 min, routed in 6): TIMING MET
+    AT EVERY CORNER - worst setup +0.083 (slow -40C), worst hold +0.074;
+    the capture >= 0.985; no latch loops; 39,527 ALMs.  sim/iici PASS 12
+    before it.  output_files/MacIIci_probes9.rbf (md5 in the session's
+    report), built from the tree committed as c28737c + 6d7f3f4, not
+    stamped.
+  - ON THE BOARD (probes9, Daniel, 2026-11-14 ~21:45): THE IIci BOOTS FROM
+    THE SCSI WORK DISK.  The MDU's acknowledge fix is confirmed.
+
+  256 COLOURS: THE CPU's BUS STOPS (2026-11-14, night; OPEN).
+  - SEEN: choosing 256 colours in Monitors hangs the machine.  Probes:
+    PACT does not move at all - the last cycle is a program fetch from
+    RAM at physical $001C36FC that is never acknowledged; not halted, no
+    bus error since start-up, IPL* 5 pending and not taken.  So bank A
+    has stopped answering the CPU: the video fetch (eight times the data
+    at 8 bits a pixel), which has priority over the CPU in the MDU, or the
+    SDRAM controller behind it.
+  - sim/iici_vid (new): tb_iici_machine with a program that sets the depth
+    in $10 and counts in a loop of RAM writes, vid_watch.v counting the
+    CPU's bus cycles in each 100 us beside the video's bursts.  At 8 bits
+    a pixel through iici_sdram: caches off, ~390 CPU cycles per 100 us
+    beside 72 bursts; caches and bursts on (CACR $3919, sums over 64 KB),
+    ~49 burst reads per 100 us, never a slot with none.  So NOT plain
+    starvation of the CPU by the video: PASS both.
+  - Screen at the hang: blank grey with part of the pointer (the driver had
+    cleared the screen; the picture is still fetched).
+  - NEXT READING: PACT frozen with interrupts pending is also what a loop
+    wholly inside the caches looks like - the driver's wait-for-VBL
+    (interrupts masked) spinning on a CACHED read of the RBV's $02.  The
+    experiment needs no build: PCFG 1 (data cache off), then 256 colours.
+    RESULT: still hangs with the data cache off, and switching both
+    caches off on the hung machine does not start the bus: NOT a cached
+    loop.  Slot IER reads $3F at the hang (bit 6 off: inside the driver's
+    section), VIA1's flags all pending, untaken.
+  - Daniel: 4 COLOURS AND 16 COLOURS BOTH WORK; only 256 hangs.  So the
+    mode change is sound and the trigger is 8 bits a pixel alone: the
+    video near the bank's capacity (a burst holds bank A VB = 20 CPU
+    clocks, 800 ns, for 8 longs; the screen takes 8 longs every 1,056 ns),
+    the 256-entry CLUT load, the long-write grey fill.
+  - sim/iici_vid CACHE=2 (the grey fill: MOVE.L D3,(A0)+ / DBRA from the
+    cache, posted writes back to back): running.  Build probes10 with
+    PMDU / PSDR / PFIF (the MDU's memory machine, the SDRAM's sequencer,
+    the RBV's FIFO, live): compiling.
+  - sim/iici_vid CACHE=2, SDRAM=1 and 0: PASS - no slot without CPU
+    cycles, every long of the fill written, and no held request
+    overwritten (the MDU holds ONE request behind a posted write's
+    acknowledge; a second before the first went out would replace it - a
+    detector for that is in vid_watch.v; not reached in these runs, still
+    not excluded by the MDU itself).
+  - Daniel: 256 GREYS hangs as 256 colours does: the palette is not it.
+    MacsBug, running, is not tripped: no exception.
+  - BUILD probes10 (PMDU / PSDR / PFIF; ours met, the framework's HDMI OSD
+    -0.047 at slow -40C; 39,580 ALMs; routed in 7 min).  AT THE HANG:
+    AS* is HIGH - no bus cycle open.  The MDU idle (m_act 0, nothing
+    pending or held), the last cycle a burst of four longs delivered
+    (m_got 4), a program fetch at physical $001C2824.  The SDRAM idle.
+    The video fetching normally (v_hold cycling, 7-11 longs held, depth 3).
+    So the memory path is NOT stuck: THE CPU HAS STOPPED STARTING CYCLES
+    after a burst fetch, an interrupt pending and untaken.  The earlier
+    reading ("a RAM cycle never answered") was wrong: PACT counts AS*
+    falling, and it had simply stopped falling.
+  - NEXT: PKRN (the kernel's opcode and its PC, live) and PEXC (the last
+    exception and a count), from tg68k.v's dbg_exc on clk_k - no change to
+    the wrapper.  Build probes11 compiling.  Suspects: the wrapper's burst
+    handling when the first long is late (only 8 bits a pixel makes the
+    memory late often), or an instruction that never ends.
+  - BUILD probes11 (PKRN / PEXC; ours met, setup +0.006 at slow 100C;
+    ascal -0.155 at slow -40C; 39,913 ALMs).  AT THE HANG (256 colours):
+    PKRN - the kernel is in opcode $48E7 (MOVEM.L regs,-(A7)) at logical
+    PC $001743FC, the LAST LONG OF ITS CACHE LINE; the last bus cycle the
+    burst that filled that line (physical $001C43FC, four longs
+    delivered); AS* high since.  The last exception a level-1 autovector
+    (54,255 taken): none caused it.  So: after a burst fill whose last
+    long is the instruction about to run, the wrapper never starts the
+    MOVEM's writes or the next line's fetch.
+  - sim/iici_vid CACHE=3 (that shape: 32 blocks of code in RAM on one
+    cache line's index, each a miss and a burst, a MOVEM in the line's
+    last long): PASS, 124 or more CPU cycles per 100 us.  CACHE=4 (the
+    same with the PMMU on over an identity map and a PFLUSHA in each
+    block, so a table walk follows every burst): PASS, 122 or more.  SIX
+    runs at 8 bits a pixel clean; the board's stop needs something none
+    has (interrupts, at least).  No more guessing at it.
+  - PWRP (build probes12, compiling): tg68k.v's new dbg_wrap, 42 bits of
+    the wrapper's own state, live - s, post, park, walk, w_req, w_ack_s,
+    ack_pending, the burst's b_done / b_adv / cyc_burst / b_n, the kk_*
+    flags (s0, post, brst, walk, wack, cyc, bh, fs, pgo_q, pgo_p), the
+    kernel's decode / busstate / state / pmmu_busy / pmmu_fault, the
+    decisions kc_take / anyhit / bblk / stallq / wsel / int / force,
+    berr_hold, pb_n.  An OUTPUT ONLY on the shared wrapper (the SE/30 and
+    IIcx leave it open): it joins the tg68k.v changes that need the
+    identical-build check before any merge to dev.  sim/iici PASS 12.
+
+  END OF SESSION 2026-11-14 / 15 (Daniel stopped ~00:30: "carry on
+  testing in the morning") - READ THIS TO RESUME THE IIci.
+  - ON THE BOARD, WORKING: floppy and SCSI boot, mouse, keyboard, sound,
+    Shut Down, 32-bit addressing, 1 / 2 / 4 bits a pixel on the 13-inch
+    monitor, the Portrait Display's picture and timing.
+  - FIXED AND BOARD-CONFIRMED TODAY, committed on iici through 4841f84
+    (NOT pushed): the RBV's blanking bit, the ADB / clock rates, the
+    SDRAM's disk port, the MDU's stale device acknowledge; the RBV and the
+    MDU to Apple's specifications.
+  - OPEN, in order: (1) the CPU stops at the high video rates - build
+    probes12 (PWRP) was compiling at the session's end: its timing at
+    every corner, then one hang at 256 colours, then the wrapper's state
+    from scripts/read_probes_iici.tcl; (2) the Portrait Display's picture
+    is blue: the blue channel as grey when that monitor is chosen;
+    (3) the rest of the basic board tests (the list above); (4) KNOWN
+    ISSUES 65; (5) the cache card - Norton's reference IIci has one, so
+    the completion criterion needs it; (6) the RBV FIFO's earlier request
+    at the two fast modes (S 6.3.2), the RBV's video sheets and the MDU's
+    waveform sheets against ours, the Blue Book unread.
+  - COMMITTED after this block was written: the probes and sim/iici_vid
+    fee548b, the plan 052a6d4 (iici, not pushed).
+  - BUILD probes12 (PWRP; finished 00:43, routed in 6 min, 39,811 ALMs):
+    hold met at every corner (+0.046 worst); the capture >= 0.985; the
+    framework's ascal misses setup by 0.535 at slow -40C and 0.278 at slow
+    100C (its worst of the session).  OURS: dq_q[11] -> dq_r[11] (the
+    SDRAM's capture register to its second stage) misses setup at slow
+    100C by 0.059 (the clock pair is in the session's report).
+    output_files/MacIIci_probes12.rbf (md5 690c834a...).  A diagnostic
+    build for the 256-colour hang, nothing more.
+  - BUILD probes12b (01:31): the same sources with the fitter's guide on
+    dq_q -> dq_r tightened from 7.3 to 7.0 ns (MacIIci.sdc), to clear that
+    0.059.  OURS MET AT EVERY CORNER: dq_q -> dq_r +0.550 on A at slow
+    100C, worst setup +0.019, hold +0.103; the capture >= 0.985; only the
+    framework's ascal misses (-0.272 at slow -40C).  Routed in 12 min,
+    39,815 ALMs.  output_files/MacIIci_probes12b.rbf (md5 in the
+    session's report): THE ONE TO USE for the 256-colour hang.
+
+  THE 256-COLOUR STOP FOUND: THE PACE (2026-11-15 morning, probes12b
+  hung at 256 colours on the 13-inch monitor; committed work above is
+  all on iici, the "uncommitted" notes in this block are out of date).
+  - THE READING (four samples, all the same): AS* high, the MDU and the
+    SDRAM idle, the video fetching; PWRP: s 0, kk_s0 1, k_decode 1,
+    kc_stallq 1, kk_pgo_q 0, kk_pgo_p 0, no park, no walk, no burst, no
+    PMMU work; PKRN: opcode $2F08 at $0017442E waiting in decode.  The
+    kernel and the wrapper's bus side are sound: the PACE (tg68k.v, plan
+    1.17) withholds the decode beat, and for ever.
+  - THE CAUSE: p_cnt (the clocks since the release) is 9 bits and stops
+    at 511; the budget is 10 bits, the tables' clocks plus four credits
+    of up to 255 each.  A budget over 511 is never "due".  At 256 colours
+    the video takes bank A for most of each line, a CPU cycle there
+    waits about 16 clocks, and every cycle's wait is credit: sim/iici_vid
+    shows one MOVEM.L of 15 registers at a budget of 324 (w 255, f 63),
+    385 with table walks, 387 with a trace exception behind each
+    instruction (the credits run on through an exception).  The bench did
+    not pass 511 by itself; the board, with interrupts and the System's
+    code, does.  Not an IIci-only fault in principle (the SE/30's cycles
+    wait too little to reach it).
+  - THE FIX (rtl/tg68k/tg68k.v, shared): the count's ceiling is due -
+    p_due || (p_cnt == 511), and in the KCLK registers pk_sat (pk_cnt_n at
+    511) in kk_pgo_q / pt / pn.  Nothing changes below a budget of 511.
+    It joins the tg68k.v changes that need the SE/30 and IIcx builds
+    before any merge to dev.
+  - THE BENCH: sim/iici_vid OVER=1 sets the three credits to 255 at 2 ms
+    (a budget of 769).  Before the fix: no CPU cycle from then on, the
+    video fetching - the board's picture.  After: PASS.  vid_watch.v now
+    reports the largest budget and its instruction in every run, and
+    CACHE=5 is the traced case.  sim/iici PASS 12, sim/iici_hs PASS,
+    CACHE=5 PASS.
+  - THE PORTRAIT DISPLAY'S BLUE PICTURE: MacIIci.sv shows the blue
+    channel on red and green too when that monitor is chosen (a
+    monochrome monitor, one video line).  The Monitors control panel
+    offering "Colours" on it is authentic (Daniel: a video of a real
+    Portrait Display on a Quadra 700 shows the button selectable); 16
+    greys is the IIci's limit there.
+  - BUILD probes13 (10:55, 44 min, 39,683 ALMs): the fix, the Portrait
+    grey, the probes as probes12b.  The flow's summary said -0.330: ONE
+    path of ours, mdu v_base[10] -> sdram xv_addr[10], short on HOLD at
+    every corner (0.16-0.33; probes7's path again, the fitter's 0.3 ns
+    guide not enough).  It is not a real relationship: v_base moves only
+    on the edge that raises v_req, xv_addr loads only on an edge that
+    samples v_req high, so its enable is off on the shared edge -
+    MacIIci.sdc now says so (set_false_path -hold, that pair only; the
+    bitstream is unchanged).  With it OURS ARE MET AT EVERY CORNER: hold
+    >= +0.053, the capture >= 0.985; the setup misses are the framework's
+    ascal alone (-0.091 at slow -40C, -0.077 at slow 100C).
+    output_files/MacIIci_probes13.rbf (md5 7204c7e3...).  ON THE BOARD
+    (Daniel, 2026-11-15 ~11:15): 256 COLOURS WORKS.
+
+  256 COLOURS MEASURED, AND THE VIDEO'S TWO FAULTS (2026-11-15 midday;
+  a456b87 holds the pace fix and the Portrait grey).
+  - NORTON AT 256 COLOURS (probes13, Daniel): 16 MB (all bank A) CPU 6.3,
+    video 15.7, FPU 2.31; 8 MB (4 + 4) CPU 6.45, video 17.4, FPU 2.31.
+    At 1 bit the same build gives 10.2 and 2.62 again: the pace fix cost
+    nothing, the whole loss is the depth.
+  - IT IS AUTHENTIC.  S 6.10 (CI_RBV sheet 29), "bank A RAM access time
+    taken by RBV video", 13-inch at 25 MHz: 6 / 13 / 26 / 51 % of all
+    time at 1 / 2 / 4 / 8 bits, 9 / 19 / 38 / 76 % of live video time.
+    Ours at 8 bits: 20 bursts of 20 CPU clocks in a line of 714 = 51 %
+    and 76 %, to the figure.  The sheet adds that code "always runs at
+    full speed from Bank B RAM".  PIFA sampled on the board: with 4 + 4
+    MB the ROM puts low memory and the System in BANK B ($040xxxxx) and
+    the top of memory - where applications load - in BANK A; during
+    Norton's CPU test 136 of 150 samples were bank A code.  A real IIci
+    with 8 MB and no cache card pays the same.  Norton's reference (8
+    MB, 256 colours) had the 128K CACHE CARD, which answers reads without
+    the RAM: the card is what its 9.95 rests on.  DANIEL: the cache card
+    is needed before our figures can be judged; first the two faults.
+  - SPEEDOMETER (Daniel's screenshot 120628; its reference IIci had 20
+    MB, probably no card): graphics B&W 0.42 / 2 bit 0.39 / 4 bit 0.38 /
+    8 bit 0.25 against 0.50 / 0.52 / 0.51 / 0.43.  From 4 to 8 bits the
+    reference keeps 84 %, ours 66 %: the card-less yardstick.
+  - FAULT 1, A BAND OF LINES SHIFTED SIDEWAYS, now and then, more often at
+    8 MB (and, apart from it, the monitor dropping sync for a second at
+    66.7 Hz - not ours).  The RBV's FIFO ran dry: it asked at 8 longs
+    held, and the first long came up to 40 clk_sys later (sim/iici_vid:
+    half of it waiting in the MDU for the burst before or a CPU cycle,
+    half in the SDRAM behind a refresh or a CPU request), six longs of
+    display at 8 bits.  FIXED: iici_rbv.v asks at 10 held at the two
+    fastest modes (S 6.3.2 says three longs earlier; two here, because
+    the SDRAM brings all eight within 240 ns and 11 + 8 could pass 16);
+    iici_sdram.v takes the video before a refresh that is only owed.
+    dbg_fifo carries the count of dots shown with the FIFO empty (PFIF).
+    BUILD probes14 (13:29, 39,938 ALMs, ours met at every corner, the
+    framework's ascal -0.096; md5 abf78c14...): ON THE BOARD the picture
+    is stable, the count 0, the level 7 to 16 (it was 5 to 16, and 0 at
+    times).
+  - FAULT 2, THE ROM AND BANK B SLOWED BY THE VIDEO.  On the IIci they
+    are not on the video's bus.  Here one SDRAM serves all three and a
+    CPU request waited out a video burst's 23 clocks: a ROM-only loop
+    (sim/iici_vid CACHE=6) ran 385 cycles in 100 us of blanking, 377 at
+    1 bit, 339 at 8 bits - 12 % lost.  (A copy of the screen in M10K was
+    weighed: about 300 of the 327 free blocks, some 500 ALMs, and the
+    cache card wants 35 to 110 blocks - set aside.)  FIXED in
+    iici_sdram.v, "THE CPU INSIDE A VIDEO BURST": the burst is a
+    background engine with its row open in its own chip bank; a request
+    for another chip bank starts at once.  The video's READs go only on
+    the clocks that take clk_sys's signals, the CPU has the clock when it
+    wants it; the rules for the shared data pins and THE MASK ON A12/A11
+    are in the header.  iici_mdu.v: with bank B fitted, bank A is chip
+    bank 0 and bank B chip bank 1 (the ROM 3, the floppy image 2); bank A
+    alone keeps the 32 MB chip's layout.  BENCHES: sim/sdram_iici 18
+    checks (48 placings of a read, a burst, a write inside a burst, a
+    second read behind each: all data right, every read on time, no
+    data-sheet violation; a read right behind a write that landed in a
+    burst is one CPU clock late in 8 of 16); sim/mdu 84; sim/iici 12 on
+    both memories, now with bank B through the 64 MB chip model;
+    sim/iici_hs; sim/iici_vid CACHE=6 at 8 bits 383 against 384 in
+    blanking; CACHE=3 the FIFO 5 to 16.
+    THE FIRST BUILD DID NOT ROUTE (14:11: "routing phase terminated due
+    to routing congestion", peak 74 % at X56-66 Y0-10, 6e+03 ns of hold
+    delay; a device 95 % full).  Made room, no seed: PWRP / PKRN / PEXC
+    (168 probe bits, the stop they were for is fixed) behind
+    IICI_CPU_PROBES, off; the READs' choice in iici_sdram.v from clk_mem
+    registers alone (p_go: it is made between clk_sys's clocks, where
+    only a waiting request can start), so fewer registers take clk_sys's
+    signals.  Benches as before (sdram_iici 18, iici 12, CACHE=6 383 /
+    384, CACHE=3).
+    BUILD probes15 (14:50, 39,652 ALMs, md5 2b06bbc4...): MET AT EVERY
+    CORNER, the framework's paths with it - worst setup +0.101, hold
+    +0.047, the capture >= 0.985.  ON THE BOARD (Daniel, ~15:05): boots
+    at 8 MB, 8 bits stable, the empty count 0, the FIFO 7 to 16.  NORTON
+    UNCHANGED: CPU 6.45, video 17.4, FPU 2.33 - the tests' code and data
+    are in bank A (the top of memory); the ROM's fetches were not where
+    the time went.  What is left to the reference is bank A at 8 bits:
+    the cache card's job.
+  - NORTON'S RATIOS (Daniel read the Mac IIcx's CPU reference: 7.14; its
+    Mac IIci, 8 bits, 8 MB, the card: 9.95).  The clock ratio is 1.60;
+    Norton's IIci with the card at 8 bits is 1.39 x the IIcx; ours with
+    no card is 1.43 x at 1 bit and 0.90 x at 8 bits.  So the plain core
+    is under the ceiling and plausible, the card does not hide all of
+    the video's cost, and it has to bring our 8-bit figure from 0.90 to
+    1.39: THE RUN THE COMPLETION CRITERION IS JUDGED ON.  Low End Mac:
+    3.5 without the cache and 4.3 with it relative to the SE (23 %).
+  - NEXT (Daniel 2026-11-15): the cache card.
+
+  THE CACHE CARD: THE DOCUMENTS AND THE DESIGN (2026-11-15 afternoon;
+  committed through fb701aa; 32 MB boots, Norton there as at 8 MB - the
+  application is in bank A at $00Dxxxxx, so no memory size moves it out).
+  - DOCUMENTS (C:/temp/Mac/Docs/IIci, Daniel): "Designing Cards and
+    Drivers for the Macintosh Family" 2e, chapter 18 (PDF pages 414-426,
+    text layer); Bomarc's IIci logic board schematic (the cache PORT on
+    sheet 4, not the card).  With G chapter 5 ("RAM cache card in the
+    Macintosh IIci", pp 223-227), S MDU 6.2 and the 68030 UM 7.5.2:
+    - CACHE (active high, from the card) stops the MDU beginning a RAM,
+      ROM or NuBus cycle; asserted at AS* or before; no effect on I/O
+      cycles or on a cycle begun (DCD p 392).  The card is inactive with
+      /CENABLE negated, on a /CIOUT cycle, under another bus master.
+    - HIT: the card answers; "any longword in just two clock cycles" (G).
+      G's "50 MB per second with a cache card" is 4 bytes in 2 clocks:
+      NO BURST on a hit (5-2-2-2 is 36.36 MB/s, the no-card figure).
+    - MISS: BERR* + HALT*, the retry; CACHE negated so the MDU runs the
+      retried cycle; the card takes the data from the bus, each long of a
+      burst fill.  UM Figure 7-55 (synchronous late retry): the cycle
+      ends as a 2-clock one, the retry's S0 about two clocks after HALT*
+      is negated.  OUR READING: a miss is the normal cycle 4 CPU clocks
+      late (9 clocks for a 5-clock read).  No Apple figure for it.
+    - WRITE: the MDU's, no penalty (CACHE follows R/W); the card updates
+      a long it holds (OUR CHOICE: by bytes; the other typical design
+      invalidates).
+    - ROM reads are cached as RAM's (S MDU 6.2: "substitute for RAM and
+      ROM accesses"): 5 clocks to 2 on a hit.
+    - Control: RBV VIA2 data bit 0 /CEnable (0 enables), bit 3 /CFLUSH (0
+      flushes); the ROM's HWPriv selectors 4 / 5 / 6.  The ROM never
+      addresses $52000000-$52FFFFFF (the card's test space): not built.
+    - The card's organisation is the designer's (DCD: "determined by the
+      card").  OURS: direct-mapped, one entry a long, physical address;
+      OSD Off / 32 KB / 128 KB (Apple's card 32 KB, Norton's reference
+      128 KB); M10K: 32K x 32 data in four byte lanes, 32K x 14 tags
+      (valid, ROM, A26-A15), about 170 of the 327 free blocks; a sweep
+      clears the valid bits at reset and while /CFLUSH is low, the card
+      inactive until it ends.
+  - WHERE IT GOES.  Under KCLK the wrapper's bus is behind a register: a
+    real bus cycle is 3 clocks at least (taken at a phi2 edge Q0, the
+    address out at the phi1 edge P1, DSACK* taken at P2).  A 2-clock hit
+    must end at P1, so the card is INSIDE tg68k.v (parameter, off for the
+    SE/30 and IIcx): its RAMs read eff_addr at Q0, the tag is compared at
+    P1; a hit ends the cycle there (kc_end with s == 2), the data into
+    kk_din, DSACK 00, no CBACK, AS* never on the bus (kb_as_n held); a
+    miss holds AS* back 4 CPU clocks, then the MDU's cycle as ever and
+    the card filled at each long's end; a write updates a matching long
+    at the phi2 edge after P1.  The pace needs nothing: a 2-clock cycle
+    is its zero-credit cycle (p_cyc 1 at S5), a miss's wait is credit.
+  - THE RISK: one clk (20 ns) from the M10K's address register through
+    the tag compare to the kernel's kk_ registers, and eff_addr to 170
+    blocks' address registers in the half clock before Q0 - the
+    wrapper's tightest paths.  FALLBACK if it does not close: a 3-clock
+    hit on the real bus, said plainly, because it moves the benchmark.
+
+  THE CACHE CARD BUILT, AND THE PACE'S SECOND COUNTER (2026-11-15 evening).
+  END OF SESSION ~22:20 (Daniel: "Very successful day. We will continue
+  tomorrow") - READ THIS TO RESUME THE IIci.
+  - THE CARD (tg68k.v "THE CACHE CARD", XCACHE; iici_machine.v wires the
+    RBV's /CENABLE and /CFLUSH; OSD "Cache card" None / 32 KB / 128 KB,
+    applied at reset; 184 M10K): as designed above.  A hit is two clocks
+    and never on the bus; a miss puts AS* out four CPU clocks late; a
+    write updates a long the card holds.  THE TWO-CLOCK LOOKUP MEETS
+    TIMING.  sim/iici_vid CACHE=7 (XCARD=1 / 2) is its program: long, byte
+    and word writes, a flush, zero differences; XON=1 enables it for the
+    other programs; sim/iici XCARD=2 is the real ROM's start with it.
+  - WHAT THE ROM TAUGHT US: it enables the card BEFORE it sizes the RAM.
+    A variant that took in a whole long on a write (to make push / pop
+    hit) answered the sizing's read-back with a copy the write through an
+    aliased address never reached: a RAM failure, the sad Mac chimes and
+    no picture (build cache2).  Only what the bus has READ goes into the
+    card.  A real card that allocated on writes would fail the same test.
+  - THE PACE'S SECOND COUNTER - the day's main fault, in the shared
+    wrapper.  p_cyc (a cycle's clk edges) was 5 bits and stopped at 31;
+    p_edges = p_cyc + 1 in 5 bits wrapped to 0, p_len to 1, and p_addw =
+    p_len - 2 to 63: EVERY CYCLE OF 16 CLOCKS OR MORE WAS CREDITED 63.
+    On the IIci at 8 bits a pixel a cycle that waits out a video burst is
+    23 clocks: credited 63, and the CPU then stood idle 40 clocks (the
+    trace: sim/iici_vid CACHE=8, a loop all in bank A, TRACE=1 prints the
+    bus, the video and each release - "op 60fa ran 128 clocks, credits f
+    63 x 63").  It is why the machine was uniformly 12-13 % short at 256
+    colours with the card and 20-23 % without, and right at 1 bit.  FIXED:
+    p_cyc 7 bits, the sums 8 and 7 bits, the credit saturating at 63 (the
+    KCLK prediction px_* the same).  CACHE=8 at 8 bits: 198 cycles in 100
+    us where it had 160; CACHE=3: 176 where it had 134.  Sibling of the
+    morning's p_cnt.  TO DO: read the pace's other sums for a width that
+    can overflow.  The SE/30 and IIcx have it too wherever a cycle lasts
+    16 C16M clocks (a SCSI wait): with the tg68k.v changes awaiting their
+    builds.
+  - THE YARDSTICKS, on the board (System 7.1, 8 MB, 256 colours).
+    NORTON (reference: IIci, 7.1, 8 MB, 256 colours, 128K card: CPU 9.95,
+    video 25.4, FPU 2.70; its IIcx CPU 7.14):
+      no card, before the fix          6.45   17.4   2.31
+      128K card, before the fix        8.66   22.3   2.38   (87 / 88 / 88 %)
+      128K card, 1 bit, before         11.8   61.8   2.66
+      128K CARD, THE FIX (cache3)      10.3   30.2   2.54   (104 / 119 / 94 %)
+    APPLE PERSONAL DIAGNOSTICS 1.1.3 against its "Macintosh IIci", as
+    speed (1 / "times slower"); the REAL IIci is a forum post's (7.1.1,
+    32-bit, 256 colours built-in, no card and Apple's 32K card):
+                       real none  ours none | real 32K  ours 32K  ours 128K
+      Integer            0.63       0.59    |  0.81      0.83      0.85
+      Complex functions  0.81       0.90    |  0.93      1.11      1.12
+      FP without FPU     0.83       0.97    |  0.96      1.17      1.19
+      FP with FPU        0.88       0.76    |  0.94      0.81      0.81
+      Memory             0.52       0.53    |  1.13      1.41      1.43
+      Processor          1.04       1.00    |  1.04      1.04      1.04
+      Video              1.02       1.04    |  1.17      1.24      1.31
+    (Before the fix ours read: none 0.56 / 0.70 / 0.76 / 0.72 / 0.40 /
+    0.99 / 0.82; 128K 0.63 / 0.88 / 0.93 / 0.81 / 1.04 / 1.00 / 0.98.)
+    C:/temp/Mac/IIci/APD113.dsk is the program on a floppy (machfs, from
+    unar's AppleDouble; C:/temp/Mac/unar.exe).
+  - READ: (1) bank A under the video is RIGHT (Memory and Video without
+    the card within 3 %); (2) the processor's raw speed is right; (3) THE
+    CARD IS A LITTLE TOO GENEROUS - its gain 5-10 % over the real one's,
+    20 % on Memory, Norton's video 19 % over; its size hardly matters.
+    Our three undocumented choices, each to its advantage: the miss at
+    four clocks, ROM reads answered, a write updating (not invalidating).
+    (4) INSTRUCTION TIMINGS, both ways, card or none: Integer 6 % slow,
+    Complex functions 12 % and software floating point 17 % FAST, the
+    68882 14 % SLOW (Norton FPU 6 % under; Daniel: the SE/30's FPU is a
+    little slow too - one investigation for both).
+  - NEXT (tomorrow): tune the card against the two targets (the miss
+    penalty and writes first - Memory is the outlier - then ROM reads);
+    then the instruction timings and the FPU; the pace's other sums.
+  - BUILDS.  The card and the probes do not fit together (the fitter:
+    "Can't fit", 77 % peak congestion): USE_DBG_PROBES is OFF in
+    MacIIci.qsf.  For a look inside: CDROM_EN = 0 (iici_machine.v, 16
+    M10K and the target's logic) and a few probes - Daniel: the full
+    build first.  PXCH (the card's hits and misses) is in the probe set.
+    cache1_preview (the card; hold short on kernel crossings; worked),
+    cache2 (write-allocate: sad Mac), two builds killed with the router
+    stalled 50 and 75 minutes - a fitter hold guide written wider than
+    the failing pair (kb_* to the whole clock; the SDRAM's read data to
+    the whole clock) - and one "Can't fit" with the probes in.
+    BUILD cache3 (21:47, 38,893 ALMs, 410 M10K, md5 e882e095...): the card,
+    the pace fix, every feature, no probes - MET AT EVERY CORNER, the
+    framework with it (setup +0.020, hold +0.118).  THE ONE ON THE BOARD.
+  - TIMING, as left (MacIIci.sdc): kk_din keeps its own value between
+    cycles (din_r -> kk_din gone); set_false_path -hold kk_din -> din_r
+    and kb_* -> the MDU's q_* (the taker's enable is off on the shared
+    edge: phi1 against phi2); fitter guides 0.3 ns on kk_* to clk_sys,
+    the kernel's opcode_pc to clk_sys, v_rdata -> vid_data.  kc_end0 (the
+    bus's own end) feeds the posted beat's terms: the card's compare into
+    kk_pgo_pn was 21.3 ns in 20.
+
+  THE CACHE CARD'S WRITES: THE TYPICAL CARD FORGETS (2026-11-16).
+  - G ch. 5 (pp 223-224), "the operation of a typical cache card": the
+    hit's check of the validity bits "is necessary because it is possible
+    for the processor to write new data to main memory without the cache
+    card being updated"; "If the cache card does not update its data RAM
+    on a write operation, it must turn off the validity bit".  Writes are
+    the MDU's (G: CACHE is asserted "for a read operation"; DCD p 392 is
+    garbled there - "leaves CACHE unasserted except when the cache is not
+    active" - and names no R/W term).  So both write behaviours are
+    allowed, and the one G describes is the forgetting card; updating
+    was our choice, one of the three that each favoured the card.
+  - CHANGED (tg68k.v, XC_WUPD = 0): a write to a long the card holds
+    clears its valid bit at Q1; the data RAM is no longer written by a
+    write.  XC_WUPD = 1 restores updating.  The match is cache3's (tag,
+    RAM only), so every read is right wherever cache3's was: a dropped
+    long is read again from RAM.  The miss penalty (four clocks) and ROM
+    reads are unchanged: one choice at a time against the board.
+  - BENCHES: sim/iici_vid CACHE=7, XCARD=1 and 2: D7 (differences) 0;
+    7,359 hits, 1,478 misses in two passes (each pass now misses on the
+    three read-backs after a write: ~768 a pass where updating missed
+    ~256); hits two clocks, misses four clocks late, no hit on the bus.
+    sim/iici XCARD=1 and 2: PASS 12 - but it stops at 11,210 cycles,
+    before the ROM enables the card; the ROM's sizing with the card is
+    proven only on the board (cache2's lesson).
+  - BUILD cache4 (20:21-21:13, fit 39 min; 39,058 ALMs; tag f0bccd7a with
+    tg68k.v dirty; output_files/MacIIci_cache4.rbf, md5 0840cd30...):
+    TIMING NOT MET, -0.519 (sta_corners_iici.tcl).  The capture: A or B
+    met at every corner.  Failing: (1) the framework's ascal
+    o_vpix_inner[1].r[7] -> o_poly_lum[7] (pll_hdmi), setup -0.254 slow
+    100C, -0.519 slow -40C - met in cache3, placement; (2) ours, mdu
+    q_addr[19] -> sdram xm_addr[19] hold -0.001 fast -40C, under the
+    0.3 ns guide on clk_sys -> x*.  Neither touches the card.
+    archive_build.ps1 refuses -Revision MacIIci (copied by hand, as
+    cache1-3).  ON THE BOARD (Daniel 21:32, 8 MB, 32K card, 256
+    colours, APD 1.1.3; screenshot 20261116_213255): Integer 0.83,
+    Complex 1.06, FP 1.14, FPU 0.81, MEMORY 1.41 (UNCHANGED), Processor
+    1.04, VIDEO 1.16 (real 1.17: RIGHT).  The card's gain (with / without,
+    real -> ours): Integer 1.29 -> 1.41, Complex 1.15 -> 1.18, FP 1.16 ->
+    1.18, FPU 1.07 -> 1.07, Memory 2.17 -> 2.66, Video 1.15 -> 1.12.  So
+    forgetting is kept (documented, and Video came right); Memory's
+    excess is not writes.  32K = 128K on Memory: its data fits the card
+    and rests on the hit (two clocks, documented).  NEXT: read APD's
+    Memory and Integer tests (APD113.dsk) for their pattern before
+    another lever - the miss and ROM reads may not touch Memory.
+  - NORTON ON cache4 (Daniel, 2026-11-16, 8 MB, 256 colours, the 32K
+    card - a shade slower than the reference's 128K): CPU 9.79 (-1.6 %),
+    VIDEO 25.8 (+1.6 %), FPU 2.50 (-7.4 %) against 9.95 / 25.4 / 2.70
+    (cache3, 128K: 10.3 / 30.2 / 2.54).  CPU AND VIDEO WITHIN THE ~2 %
+    CRITERION; the video's 19 % was the write update.  The FPU's 7 % is
+    open item (b), the 68882's timing (the SE/30's too), not the card.
+  - APD's TESTS, READ (2026-11-16 night).  The application's CODE is
+    VISE-compressed ('A89F000C', the loader's decompressor CODE 44
+    $366-$4FE); scratchpad tools: rsrc.py, vise_dcmp.py (a line-for-line
+    translation), dis68k.py (capstone, A-traps named).  The data fork is
+    a PowerPC PEF (the Power Mac path, never run on a 68030).  The 68k
+    benchmarks are C++ classes in CODE 32 'Benchmark'; a driver ($1E2C)
+    calls a test's vtable slot $1C as often as it can in 60 ticks, timed
+    by the Time Manager ($67C), and divides with SANE.
+    MEMORY ($47CA set-up, $47FA run): NewPtr($2000) - 8 KB in the
+    application heap (bank A here) - and each run copies its upper 4 KB
+    onto its lower 4 KB, MOVE.L (A3)+,(A4)+ unrolled 32 times: 1,024
+    long reads and 1,024 long writes.  The source is never written: it
+    stays in any card after the first run.  So with the card Memory is
+    two-clock hits plus bank A WRITES under the video; nothing else.
+    INTEGER ($1F8E constructor, $201E run): a long unrolled block (far
+    over the 256-byte instruction cache) on an object's fields in the
+    heap - reads, ADDQ.L #1 read-modify-writes - with the long multiply
+    and divide library through the jump table ($9A / $A2(A5)) in every
+    block.  The fields sit in the 68030's data cache; the card's share
+    is the instruction fetches.  PROCESSOR ($490A): a 100-pass register
+    loop, no memory - 1.04 either way, as observed.  FPU: unrolled FMOVE
+    / FADD / FMUL / FDIV.S on fields ($6BA on).
+    READ: the card is too generous exactly where the hits are code or
+    plain reads and the rest is MDU writes or fetches - not in the miss
+    (Memory never misses after its first run) and not in ROM reads
+    (neither test touches the ROM in its loop).  The candidates: the
+    write's cost under the video beside a hit (S MDU: a bank A cycle
+    waits out a burst; ours does, iici_mdu.v 'held'), and the 68030's
+    own time for MOVE.L (An)+,(An)+ and the fetches when the bus is two
+    clocks (the pace; UM Section 11) - the instruction-timing question
+    (b) again.  NOT PURSUED (Daniel, 2026-11-16: "a rabbit hole"): APD's
+    own "IIci" reference looks inaccurate and the real figures are one
+    forum post, while both levers left (a dearer write beside a hit,
+    slower instruction timing on a two-clock bus) would slow Norton's
+    CPU, now 1.6 % under its reference.  THE CARD IS DONE AS cache4:
+    two-clock hits, a miss four clocks late, writes forget (G p 224),
+    ROM reads answered.  APD Memory / Integer recorded, not a target.
+    Speedometer to be run for the record (its references inconsistent).
+  - NORTON IN DETAIL, 128K CARD (Daniel 22:05, screenshot 20261116_220534;
+    7.1, 8 MB, 256 colours; Norton's IIci / ours, > 1 = we are slow):
+    overall CPU 1.01, video 0.957, FPU 1.08 (ours 9.85 / 26.5 / 2.50).
+    CPU: BMove/A 0.907, BMove/M 0.875, Mem R/W 1.03, Function 0.966,
+    Bit Shifts 1.00, Mult/Div 1.04, Branches 0.982, Instruction 1.06,
+    Sort 1.08, Tree 0.994, Search 1.03.  Video: Rects 1.01, RoundRects
+    1.03, Ovals 1.03, Lines 0.958, Picture 0.918, CBits S/A 0.942, S/M
+    0.961, L/A 0.798, L/M 0.850, DrawText 1.10, Scrolling 0.925.  FPU:
+    1.02 / 0.983 / 1.03 / 1.01 / 1.04 / 1.05 / 1.04 / 1.05 (mul, div,
+    add, sub S/D), Int->S 1.09, S->Int 1.02, Sin 1.07, Cos 1.07, Tan
+    1.06, ATan 1.07, Abs 1.04, Sqrt 1.02, Log10 0.982, Vector 1.16.
+    READ: BULK COPIES TOO FAST, LARGE ONES MOST (CopyBits Large 15-25 %,
+    Small 4-6 %, BMove 10-14 %) - Norton's own reference now shows APD
+    Memory's excess.  Large blocks miss the card, small ones hit: the
+    lever is the MISS PENALTY, our undocumented reading (four clocks,
+    UM Fig 7-55).  It barely touches hits, so the CPU's 1.01 should
+    hold.  NEXT: re-read UM 7.5.2 / Fig 7-55 for the retry's clocks;
+    on the board, 32K vs 128K Norton CBits Large (misses should show
+    more on 32K).  Instruction-heavy (Instruction, Sort, DrawText) 6-10
+    % slow and the FPU 8 % slow are item (b).
+  - NORTON IN DETAIL, 32K CARD (Daniel 22:18, screenshot 20261116_221838):
+    CPU 1.02, video 0.986, FPU 1.08.  BMove/A 0.914, /M 0.878 (128K:
+    0.907 / 0.875); CBits L/A 0.866, L/M 0.905 (0.798 / 0.850), S/A
+    0.979, S/M 1.00; Picture 0.948; Rects 1.04; DrawText 1.13; Scrolling
+    0.932; FPU identical.  READ: a smaller card is slower whether misses
+    are priced right or cheap - so this does NOT discriminate the miss
+    penalty from hit generosity (the 32K-vs-128K check above was ill
+    reasoned).  It shows CopyBits Large / Picture are card-size
+    sensitive (their excess is the card's), and BMove is NOT (its 9-12 %
+    is the same on both: misses both cards - the penalty - or fits both -
+    hits / writes; Norton's buffer size unknown).  NEXT stays: UM 7.5.2 /
+    Fig 7-55, the late retry's clock count.
+    FOR THE NEXT BUILD (MacIIci.sdc): set_false_path -hold mdu q_* ->
+    sdram xm_*, with its reason (q_* move only on an edge where m_req is
+    low; xm_* take them a clk_sys clock later on q_go).  The ascal path
+    is the framework's HDMI scaler: Daniel (2026-11-16), "often fails
+    timing. We ignore it" - not part of the verdict.  So cache4's only
+    failure of ours is the 1 ps hold above.
+  - THE TARGETS on the board (APD, 32K card, real vs ours): Memory 1.13
+    against 1.41 - the outlier; Video 1.17 / 1.24; Integer 0.81 / 0.83;
+    Norton 128K: CPU 9.95 / 10.3, video 25.4 / 30.2.  If Memory comes
+    down and the rest stays, the next choice to try is ROM reads; if it
+    overshoots, the update was right and the miss is the lever.
+  - NORTON (probes9, System 7.5.5 from the work disk, 1 bit a pixel,
+    Daniel 2026-11-14 21:56): CPU 10.2 against Norton's Mac IIci 9.95
+    (+2.5 %), FPU 2.62 against 2.70 (-3.0 %).  The criterion is ~2 %.
+    NOT YET COMPARABLE (Daniel, from Norton's own notes): its Mac IIci was
+    measured with the built-in video at 256 COLOURS and a 128K CACHE CARD,
+    and it says every benchmark runs faster on a 1-bit display.  Ours was
+    1 bit with no cache card (not built: "NOT HERE YET" in
+    iici_machine.v).  The depth costs the CPU bank A's time, the card
+    hides that cost: the two differences pull opposite ways, so 10.2
+    against 9.95 is partly a coincidence.  A fair figure needs 256 colours
+    working and either the cache card or a card-less reference.  Norton's
+    video ratings: Mac IIci 25.4, Mac IIcx 14.8 (the IIci's above the
+    IIfx's) - the third yardstick, also at 256 colours.
+  - THE IIci's BASIC BOARD TESTS (Daniel, from 2026-11-14 night; results as
+    they come):
+    DONE, WORKING: floppy boot (6.0.7); SCSI boot (7.5.5, the work disk);
+      mouse; keyboard (Cmd-A; TattleTech: Extended ADB); 1, 2 and 4 bits a
+      pixel, colours and greys; SOUND; 32-BIT ADDRESSING on (the Memory
+      control panel, a restart); SHUT DOWN from the Special menu.
+      MODE32 on a shared SE/30 / IIcx / IIci disk: its icon CROSSED OUT at
+      the IIci's startup (Daniel, 2026-11-17) - it sees a 32-bit-clean ROM
+      and stands aside, as on a real IIci (TidBITS 1991-06-17).
+      UPDATE 2026-11-19 (Daniel): on dev release 1 (cache14) MODE32 now loads with a normal icon; 32-bit
+      mode works and nothing else changes that he can see.  Not explained (the ROM and the machine
+      identity have not changed since cache6): open questions - the MODE32 version, the System, the
+      32-bit setting, and whether the shared disk was booted on the SE/30 or IIcx core in between (its
+      settings).  Low priority: no fault seen.
+      A/UX ON THE IIci, the first time (Daniel, 2026-11-17 afternoon, build
+      cache6, 16 MB): runs - four xeyes clients and QuarkXPress under X11;
+      "a little bit snappier than on the IIcx, but very similar" (Norton's
+      real IIci is ~1.4x the IIcx's CPU; the disk is full speed on both; the
+      IIci's screen shares bank A).
+      A/UX's SHUT DOWN DID NOT POWER OFF (Daniel, cache6, 128K card, the OSD
+      Power switch Normal): an empty, frozen desktop; the next boot had no
+      long fsck - A/UX finished its shutdown, only the power-off failed.
+      A/UX's dopowerdown (unix.dis, $59032): machineID 9 clears VIA2 data bit
+      2; 11 the OSS; ANY OTHER clears bit 2 AND sets bit 2 at via2_addr + $400
+      (a real VIA2's DDRB).  The RBV has three address pins, A0, A1 and A4 (S
+      6.1, sheet 12), so $400 IS register $00 on a real IIci too: PWR.OFF* low
+      for a few microseconds.  The Guide (ch. 6, Figure 6-7): /POWEROFF makes
+      the power-off circuit pull /PFW low, "when /PFW goes low, the power
+      supply switches itself off", off 2 ms later - a trigger.  iicx_power.v
+      needed /POWEROFF HELD 2 ms (its bench even asserted that a 1 ms one did
+      nothing - a reading, not the Guide's).  FIXED (iicx_power.v: the request
+      latched, off 2 ms after it began; locked on, the restart then): sim/power
+      PASS 8, case 3 now a 3 us pulse -> off at 62,670 clocks.  Shared with
+      the IIcx (Mac OS holds the bit low: unchanged).  TO CONFIRM on the
+      board: A/UX's Shut Down powers the IIci off.
+      NETBSD 11.1 ON THE IIci, 32 MB (Daniel, 2026-11-17 ~15:40, cache6, the
+      nopoke-mono kernel from NetBSD-WSFBMONO.iso): boots - "Apple Macintosh
+      IIci (68030)", fpu mc68882, "Mac IIci/Q700 ROMs" glue, intvid0 RBV
+      640 x 480 8 bpp, genfb with "colormap callback provided", the console
+      drawn.  "total memory = 16384 KB" beside "avail memory = 27000 KB":
+      avail > bank A alone, so bank B is in use; the "total" line is
+      NetBSD's count over two ranges (not chased).  X11: a black screen with
+      no disk activity for some minutes (as on the IIcx: ~9 min to the root
+      window there), then a BLUE root and clients loading - COLOURS RIGHT
+      (Daniel), unlike the IIcx's pale green (no CLUT hook for its card;
+      grf_obio.c's RBV has one).
+      Screenshot 20261117_155414: ctwm's own desktop (navy root, workspace
+      manager, icon manager), uxterm, xclock, xeyes; ps: X 5:51 of CPU, init,
+      syslogd, inetd, cron, ctwm - NetBSD + X11 RUN ON THE IIci.
+      top (20261117_155607): up 25 min, 90 % idle, ~28 MB in use, swap 17 of
+      128 MB (X 36 MB: NetBSD pages - MMU faults and restarts, clean).  Daniel:
+      "slightly more usable on the IIci, but still extremely slow; A/UX is much
+      more usable" - modern X.org on a 68030, not the core.
+      THE PORTRAIT DISPLAY WORKS (Daniel, 2026-11-17 18:46, screenshot
+      20261117_184655): 640 x 870 in greys, Monitors offering Black & White /
+      4 / 16 greys, the desktop drawn right - the 16-grey stop (the FIFO,
+      fixed 2026-11-15) and the blue-only picture (a456b87) both gone.
+    FAILING: 8 bits a pixel (256 colours and 256 greys): the CPU stops.
+      The Portrait Display at 16 greys hangs too (4 bits at 57.28 MHz:
+      229 Mbit/s, the 13-inch monitor's 8 bits are 242) - S 6.6 names the
+      two together as the cases where the shift register drains the FIFO
+      fastest.  So the stop goes with the video's data rate.
+    THE PORTRAIT DISPLAY (640 x 870) comes up after the OSD's monitor
+      option and a restart (the sense is read at reset), but its picture
+      is BLUE ONLY: the ROM's driver loads the grey ramp into the blue
+      channel alone for monitor type 001 (red and green 0).  Apple's
+      monochrome monitors take one DAC channel; the core shows all three.
+      TO FIX: with the portrait monitor selected, the blue channel as
+      grey.  (S 6.12, the monitor types, is not among the scanned sheets.)
+    S 6.3.2, not yet built: the FIFO asks for its next half "three long
+      words earlier" for 8-bit 13-inch and 4-bit 15-inch video; ours asks
+      at 8 held, whatever the depth.
+    TO DO, new on the IIci: the clock's time and rate; 4, 8 and 32 MB;
+      Restart.
+    TO DO, the SE/30's devices through the MDU: floppy write, eject, a
+      high-density disk; a large SCSI copy verified (the blind WRITE path)
+      and a second disk; a CD image; typing with modifiers; a PRAM image
+      across a reload; the FPU beyond Norton.
+    NOT BUILT: the cache card (Norton's reference IIci has one - BUILT
+      since, 2026-11-15).  NuBus cards: NEVER in the IIci build (Daniel,
+      2026-11-17) - the built-in video is its only display.
+  - SCSI REVIEW WHILE IT BUILT (Daniel: the fault is in new code around
+    it): se30_scsi and its parameters, the MDU's SCSI select / DACK /
+    strobes (GLUE's, line for line) and the top's image wiring are the
+    SE/30's.  Back-to-back device cycles at 25 MHz against the 15.67 MHz
+    enable: benched (sim/mdu, three SCSI register cycles at 48 phases, one
+    strobe each: PASS 84).  The IIci ROM is the universal 512 KB ROM (its
+    decoder test picks GLUE or MDU: $40803064 / $40803082), so its SCSI
+    Manager also drives GLUE machines; what an MDU machine changes is
+    where it reads DRQ and the SCSI interrupt - the RBV's flags, which
+    followed the lines in the failing build and are edge-set latches in
+    S.  In reserve: an IIcx build with ROM_AW = 17 and the IIci ROM, to
+    run that SCSI Manager on GLUE and VIA2.
+
+  THE CACHE CARD AGAINST ITS DOCUMENTS, CHOICE BY CHOICE (2026-11-17).
+  - DANIEL: tighten the card's conformity with the published specs, not
+    tune it to the reference figures.  Every behaviour, its source:
+    - HIT, two clocks, no burst: G ch. 5 ("any longword in just two clock
+      cycles", 50 MB/s); /STERM on the connector (DCD Table 18-3); UM 12.6
+      ("for a two-clock bus or burst capability, use of the synchronous
+      bus is mandated").  DOCUMENTED.
+    - MISS, four clocks late: UM 12.6 (External Caches), read 2026-11-17:
+      "The minimum penalty is the four clock periods required to retry the
+      cycle (two clocks during which the miss is detected and two clocks
+      idle bus time)".  The card is synchronous (DCD p 385: "Apple strongly
+      suggests ... synchronous logic (clocked by the CPUCLK signal)") and
+      CACHE must be up at AS* (DCD p 392), so a miss can only be a late
+      retry.  NO LONGER OUR READING: Motorola's figure.  A slower card is
+      possible but no document gives one; four stays.
+    - WRITES forget a held long: G p 224 (kept from cache4).
+    - ROM reads answered: S MDU 6.2 and DCD p 392 (CACHE stops RAM, ROM
+      and NuBus cycles).  DOCUMENTED.
+    - CPU space (FC 7) and I/O untouched: DCD p 392.  As built.
+    - CIOUT*: UM 5.7.2, "indicating that an external cache should ignore
+      the bus transfer"; DCD p 392, the card inactive on a /CIOUT cycle.
+      OURS IGNORED IT: every RAM / ROM read was looked up, retried on a
+      miss and filled, whatever the MMU's CI bit.  FIXED (tg68k.v xc_ci =
+      k_ci for the kernel's own requests; the PMMU's cache_inhibit is
+      combinational with the physical address, TT and ATC alike): a
+      cache-inhibited read is the MDU's, no lookup, no retry, no fill.  A
+      write still clears a held long (costs no time; a card that snoops
+      every write is within G p 224).  WHAT IT MOVES ON THE BOARD depends
+      on what the ROM's tables mark CI in RAM (DCD: NuBus and I/O always;
+      the IIci's screen is in bank A, reached through slot $B's space) -
+      to be seen, not assumed.
+  - BENCHES (sim/iici_vid, ~5.5 min each): CACHE=7 XCARD=1 unchanged
+    (7,359 hits, 1,478 misses, D7 0; the new count of the card's decisions
+    on RAM reads 1,857 - the sanity plant).  NEW CACHE=9: CACHE=7's
+    program with TT0 = $00008507 (RAM cache-inhibited) and +CICHK:
+    XCARD=1 and 2 both 7,139 hits (the ROM's fetches), 23 misses, 0
+    decisions on RAM reads, D7 0, VID PASS.
+  - BUILD cache5 (2026-11-17 10:28-11:17; map 9 min, fit ~37 min; tag
+    243873f2 with tg68k.v dirty = the CIOUT gate; 38,864 ALMs, 410 M10K;
+    output_files/MacIIci_cache5.rbf, md5 fee055d1...): MET FOR OURS AT
+    EVERY CORNER.  sta_corners_iici: capture A or B met at each corner;
+    reg-to-reg setup -0.050 (slow 100C) / -0.098 (slow -40C) = 20 paths,
+    ALL the framework's ascal (o_hcpt -> o_vcpt*, pll_hdmi), ignored by
+    Daniel's rule; no failing hold path anywhere; cache4's q_* -> xm_*
+    hold gone (the sdc's false path).
+  - NORTON IN DETAIL ON cache5 (Daniel 11:30, screenshot
+    20261117_113044; 7.1, 8 MB, 128K card, 256 colours; IIci / ours):
+    CPU 1.01, video 0.959, FPU 1.08.  BMove/A 0.904, /M 0.872; Mem R/W
+    1.03; Instruction 1.08; Sort 1.08; Picture 0.916; CBits S/A 0.944,
+    S/M 0.963, L/A 0.799, L/M 0.852; DrawText 1.10; Scrolling 0.928; FPU
+    as before.  IDENTICAL TO cache4 within the last digit.  READ: the
+    ROM's tables leave everything Norton touches cacheable (the screen
+    included), so CIOUT never asserts on these cycles.  The gate stays
+    (it is the spec, and costs nothing), but it is not where the bulk
+    copies' 10-25 % comes from.  THE CARD IS NOW TO ITS DOCUMENTS IN
+    EVERY BEHAVIOUR WE CAN NAME (table above).
+  - WHERE THE COPY EXCESS CAN STILL BE, BY THE DOCUMENTS: a large copy
+    is read misses (5-2-2-2 bursts after the 4-clock retry) and bank A
+    writes, back to back.  iici_mdu.v still carries a READING there: the
+    write recovery ("6 / 5 when it follows a write to the same bank
+    before its precharge has passed ... READING: REC clocks from the
+    write's end", REC = 1 "calibrated to the wrapper's gap"), taken from
+    DCD 3e Figures 15-3..15-6, not from Apple's MDU drawing (343S1018-A,
+    Figures 13-23 the RAM / ROM waveforms), which arrived after.  NEXT:
+    read S Figures 13-23 for back-to-back RAM cycles, a write after a
+    write and a read after a write, and the burst; replace the READING.
+  - S's RAM WAVEFORMS READ (2026-11-17; sheets 26-31, rendered: S
+    Figure 13 burst read, 14 burst write (a co-processor master's only),
+    15 random reads, 16 random writes, 18 refresh):
+      read 5; read straight after a write 6 ("delayed by preceding
+      write"); write 4; write straight after a write 5 ("delayed by
+      previous write cycle"); burst read 5-2-2-2; refresh a 6-clock cycle
+      every 15.6 us overlapping the previous cycle by 1, "next RAM cycle
+      may be held off for 5 clocks".  The delay's mechanism: the write's
+      state machine runs states 6-9 into the next cycle, so that cycle's
+      state 0 starts at s4, not s2 - only a cycle straight after the
+      write is delayed.
+    MEASURED (sim/iici_vid NEW CACHE=10 TRACE=1: the I-cache on, the bus
+    carries write, write, read in bank A; 2m47s): 4, 5, 6 clocks - THE
+    DRAWING EXACTLY.  The ROM-fetch loop (CACHE=0 TRACE=1): write 4, ROM
+    read 5.  So iici_mdu.v's REC = 1 lands on Apple's figures ("calibrated
+    to the wrapper's gap" was right); its comments now cite S, not DCD 3e.
+    Still a READING: whether a write delays a cycle to the OTHER bank (S
+    names none; ours: same bank only) - Norton's copies stay in bank A.
+    The bench's histogram notes were one clock off: 6 clk AS* low = a
+    four-clock write, 8 = a five-clock read (fixed in vid_watch.v).
+  - SO: THE CARD AND THE MDU'S RAM TIMING ARE BOTH TO THEIR DOCUMENTS.
+    The bulk copies' 10-25 % excess is not in either.  What is left is
+    the CPU's own time per instruction on a fast bus (the pace: UM
+    Section 11's overlap of MOVE.L (An)+,(An)+ / MOVEM with their bus
+    cycles) - open item (b), instruction timings, with the Instruction /
+    Sort / DrawText 6-10 % slow on the same machine.
+
+  INSTRUCTION TIMINGS ON THE IIci (open item (b); 2026-11-17).
+  - THE FPU IS NOT THIS.  The IIci's Norton FPU detail repeats the IIcx's
+    fingerprint (KNOWN ISSUES 60): multiply / divide ~1.0, add / sub 4-5 %
+    slow, the four trig functions 6-7 % slow, Log10 2 % fast, Vector the
+    slowest - at 15.67 and 25 MHz, with and without a cache card.  So the
+    68882's side, machine-independent; KI 60 stays parked.
+  - THE IIci TIMING TEST (new): sim/iici_vid CACHE=11 - gen_time_iici.py
+    builds sim/system timetest's machine-independent windows (DBRA,
+    register-only, RAM fill / read / copy, the two branch loops, an
+    indexed read), run twice (w, w + 20); vid_watch.v +TT counts each
+    window's clocks and data cycles with their measured lengths;
+    report_time_iici.py judges them by report_time.py's own Equation 11-2
+    with the measured W.  ~8 min a run (STOP_NS=6000000; the "VID FAIL:
+    starved" at the end is the program's STOP).  Caveats: a card miss's
+    four held clocks are not in the measured W (the read windows w5 / w25
+    read 1.27-1.29 for that alone); and the model averages W, so a few
+    writes held by a video burst (W 2.6 in pass 2) read as ~8 % slow
+    though they cannot hide under DBRA's head (w24, the fill, 1.089).
+  - NO CARD: every window within 1 % of the manual (w24's averaging aside).
+  - 128K CARD: the copy loop on a long boundary (w26) ran 10.10 clocks a
+    turn against 12.00 - 16 % FAST, the BMove / CopyBits Large pattern.
+    THE BUG (KCLK only - the IIci; the SE/30 and IIcx do not use it): the
+    pace keeps p_go twice on clk_k, kk_pgo_q for the decisions at the next
+    phi2 edge Q and kk_pgo_p for the kernel's step and the release at P.
+    A hit (kc_hit) and a posted write (kc_pack) acknowledge the kernel AT
+    P, but were gated by the Q copy; at a P where the budget ends just
+    after it (pgo_q 1, pgo_p 0) an I-cache fetch hit stepped DBRA's decode
+    beat with no release, and DBRA ran inside MOVE's budget (the probe:
+    vid_watch +TTDBG).  FIX (tg68k.v): kc_stallp = k_decode && !kk_pgo_p
+    gates kc_hit, and a take that would be a posted write (kc_pkok);
+    ordinary takes keep kk_pgo_q (their acknowledge is at a later P, where
+    the release happens).  w26 now 12.96 (1.08 = the averaging, as w24);
+    every other window unchanged.
+  - NORTON IN DETAIL ON THE IIcx (Daniel 13:11, screenshot
+    20261117_131152; 7.1, 8 MB; Norton's IIcx / ours, > 1 = slow): CPU
+    0.993, video 0.834, FPU 1.05.  BMove/A 0.841, /M 0.771 (FAST 16-23 %),
+    Mem R/W 0.968, Function 0.960, Bit Shifts 0.998, Mult/Div 1.03,
+    Branches 0.999, Instruction 1.04, Sort 1.00, Tree 0.959, Search 1.04;
+    DrawText 0.983; FPU per operation as the IIci's.  READ: the copies are
+    fast on EVERY machine (no card, no KCLK there); Sort and DrawText slow
+    on the IIci only; Instruction a little slow on both.
+  - THE ROM's BLOCKMOVE ($4080C9B0): pushes jCacheFlush ($06F4) as its
+    return address, then 8 x MOVE.L (A0)+,(A1)+ / SUB.L D2,D0 / BGE.B
+    ($4080C9DC) for large blocks; the flush ($4080547C) sets CACR CI - the
+    instruction cache is EMPTY after every BlockMove.  New window w7 / w27
+    (BlockMove's loop verbatim): 1.010 / 1.011, no card, data cache off
+    and on (DCACHE=1: CACR $2909, ED WA EI; data-cache hits counted as
+    zero-wait reads) - the loop itself is exact.  CI clears every valid
+    bit (se30_cache030.v:141) - the flush is right.
+  - THE COMMON CAUSE - THE NO-CACHE CASE: sim/system timetest window 0
+    (DBRA, the instruction cache off; SE/30, no KCLK) reads 10.17 clocks a
+    turn against the manual's 12.0-12.2: 0.84-0.85, 15-16 % FAST (1.17.5:
+    "TimeDBRA ~15 % high, accepted").  The pace charges an instruction the
+    tables' CACHE-CASE time (CC) plus each fetch's wait states; the
+    manual's no-cache case is the longer NCC time plus the wait states
+    (UM 11.5: NCC = NCCt + accesses x W; DBcc 8 against 6, MOVE Rn,(An) 4
+    against 3, MOVE SRC,(An) 5 against 4).  So every instruction whose
+    fetches miss the instruction cache gets ~1-2 clocks too few: code after
+    each BlockMove's flush, cold ROM paths, anything larger than the 256
+    bytes of instruction cache.  It fits BMove 16-23 % fast on the IIcx
+    and less on the IIci (the card's two-clock fetches leave less W).
+    THE FIX IS A PACE DESIGN CHANGE ON ALL THREE MACHINES (an instruction
+    whose fetches went to the bus budgeted from NCC, not CC) - a kernel-
+    side batch: sweep chain, timetest, Norton on each machine.  Daniel's
+    decision.  It would slow cold code; Instruction / Sort / DrawText,
+    already slow on the IIci, need reading in the same light (large
+    unrolled code - the IIci's slowness there is still unexplained).
+  - BUILD cache6 (2026-11-17 12:57-13:50; fit ~40 min, routing ~25;
+    tag 868e35e2 with tg68k.v dirty = the kc_stallp pace fix; 38,982
+    ALMs, 410 M10K; output_files/MacIIci_cache6.rbf, md5 2c79606a...):
+    NOT MET BY 36 ps FOR OURS at slow -40C only - iici_sdram vrd_q3 ->
+    sd_addr[12]~_Duplicate_1 (the fitter's copy of the pin register;
+    q_gap / p_gap's OR of vrd_q1..q3 in the command decision), logic the
+    change did not touch (cache5 met it: placement).  The rest is the
+    framework's ascal (-0.111 slow 100C), ignored by rule; capture A or B
+    met at each corner; no failing hold.  RTL remedy for the next build
+    (no seed lottery): register the OR - vrd_w3 <= vrd_fire || vrd_q1 ||
+    vrd_q2 is next clock's (vrd_q1 || vrd_q2 || vrd_q3), one level fewer.
+  - NORTON IN DETAIL ON cache6 (Daniel 14:06, screenshot
+    20261117_140603; 7.1, 8 MB, 128K card, 256 colours; cache5 -> cache6):
+    CPU 1.01 -> 1.01, video 0.959 -> 0.973, FPU 1.08 -> 1.08.  BMove/A
+    0.904 -> 0.953, /M 0.872 -> 0.910; CBits L/A 0.799 -> 0.876, L/M
+    0.852 -> 0.875, S/A 0.944 -> 0.970, S/M 0.963 -> 0.971; Picture 0.916
+    -> 0.926; Function 0.966 -> 0.973; Rects 1.02 -> 1.03, RoundRects 1.03
+    -> 1.05; Instruction 1.08 -> 1.07, Sort 1.08 -> 1.09, DrawText 1.10 ->
+    1.11; Scrolling 0.928 (unchanged); the FPU unchanged.  READ: THE FIX
+    REACHED NORTON - the copies moved as predicted (BMove +5 %, CopyBits
+    Large +3-10 %), the CPU overall held at 1.01, video within 3 %.  What
+    is left of the copies (BMove 5-9 %, CBits L 12 %) is the no-cache case
+    (above): the next lever, Daniel's decision.  Instruction / Sort /
+    DrawText unmoved (not this bug).
+  - THE NO-CACHE CASE: DESIGN (2026-11-17; not built).  History first:
+    1.17.5 weighed this and did NOT apply it - the manual gives a RANGE for
+    the no-cache case (UM 11.5: the NCC formula is an upper estimate,
+    "equal to or greater than the actual"; the lower estimate is the
+    tables' internal clocks plus the bus clocks run, serialized), and the
+    chime (ROM, caches off) matched a real SE/30 by ear.  Today's reading:
+    the DBRA window's LOWER estimate is 12.2 (4 internal + the 8.2 fetch
+    clocks the core itself runs) and the core does it in 10.17 - below
+    BOTH estimates, by overlapping its fetches with internal work; the
+    chime pass is 542 against a lower estimate of 534.5 - inside.  So:
+    THE RULE: for an instruction that ran any instruction-fetch bus cycle
+    (a card hit counts: a 68030 bus cycle; an I-cache hit does not), the
+    budget is max(Eq. 11-2's, the lower estimate), the lower estimate =
+    the tables' internal clocks (NCC less two per listed access, both
+    parts) + every bus cycle's full length in it (fetch and data) = NCCint
+    + credits + 2 x its bus cycles.  Instructions that run from the cache
+    are untouched.  Documented on both sides (the tables' NCC and access
+    counts; the measured bus), and the least change that reaches the
+    manual: DBRA 10.17 -> ~12.2, the chime ~unchanged (it already meets
+    its lower estimate).
+    BUILD: gen_pace030.py emits ncc_int per part (um11.py has NCC and the
+    access counts per row); the wrapper counts an instruction's bus cycles
+    (4 bits, saturating) and flags a fetch cycle; f_budget takes the max;
+    the KCLK prediction (pk_bq / pk_bpt / pk_bpn) the same.  Risk: the
+    KCLK pace path was the IIci's tightest (19.2 of 20 ns, compiles 5-8) -
+    the max may need its own register stage.
+    TESTS INSTEAD OF THE 36-HOUR CHAIN (the pace only withholds the decode
+    beat - it changes WHEN the kernel steps, never what it does): (1) the
+    kernel's beat trace by step, old against new pace (sim/machine
+    ktrace_cmp_masked.py) on deterministic programs - every sim/system
+    program, sim/iici_vid's - identical = timing-only, proven; (2) timing:
+    sim/system timetest (window 0 -> ~12; the chime in its range; the GCR
+    gap still >= 15), sim/iici_vid CACHE=11 both cards, DCACHE=1; (3)
+    liveness: the bench watchdogs, the budget's 1FF ceiling kept; (4) the
+    short sweeps as insurance (isweep ~4 min and the like); (5) the board:
+    boot, floppy mount, chime by ear, Norton in detail on all three.  The
+    long fault/interrupt sweeps already run every clock position, so a
+    shift in timing cannot take a case outside them.  ~2 h of benches,
+    three compiles, Daniel's board time.
+  - THE NO-CACHE CASE BUILT (2026-11-17, uncommitted): gen_pace030.py emits
+    each row's internal clocks (NCC less two per listed access, never < 0;
+    the decoder otherwise byte-identical, checked by stripping the new
+    fields); tg68k.v counts an instruction's bus cycles (p_ncyc, a narrow
+    port's continuation beats excepted) and flags a fetch on the bus
+    (p_fmiss); budget = max(Eq. 11-2, ni_ea + ni_op + credits + 2 x
+    cycles) when p_fmiss; the KCLK prediction (pk_bq / bpt / bpn) the same.
+    PROOF, TIMING-ONLY: sim/system's eleven programs, old wrapper (sim/
+    system_base, TG68K=) against new, beat traces compared step by step
+    (sim/machine/ktrace_steps.py): KCLK=0 and KCLK=1, 22 runs, ~345,000
+    kernel steps, ZERO differences; all 22 PASS (watchdogs quiet).
+    TIMING (report_time.py; both wrappers alike): window 0, DBRA uncached,
+    10.17 -> 12.21 (manual 12.0-12.2); the chime pass 541.75 -> 614.10
+    (manual 534.5-697.0; 1.04 s -> ~1.18 s on the bench's measure) - NOT
+    "about unchanged" as predicted: over the whole pass it met the lower
+    estimate, but instruction by instruction many were below their own;
+    every I-cache window unchanged (+0.01-0.02); SCSI blind +1 in 168-174;
+    the SWIM gaps identical (GCR 23).  THE CHIME IS DANIEL'S CALL: by ear
+    the old core matched a real SE/30 (~0.7 s); the new one is ~13 % longer
+    but inside the manual's range.
+  - THE 36 ps REMEDY BUILT (iici_sdram.v vrd_w3 = the OR registered a clock
+    ahead): sim/sdram_iici PASS 18, output byte-identical to HEAD's.
+  - BUILD cache7 (2026-11-17 15:49-16:25; fit ~25 min; tag 868e35e2 with
+    the tree dirty = the no-cache rule, the KCLK pace fix, iicx_power's
+    latch, vrd_w3; 39,059 ALMs, 410 M10K; output_files/MacIIci_cache7.rbf,
+    md5 1a0afec317156e0d855f5ac5f9f82a7b): MET FOR OURS AT EVERY CORNER - the one failing path the
+    framework's ascal (-0.217 slow -40C); capture A or B met at each
+    corner; no failing hold; vrd_q3 -> sd_addr gone.  TO DO ON THE BOARD:
+    the chime by ear; A/UX's Shut Down powers off; floppy mount; Norton in
+    detail (128K, 256 colours) against cache6; then the forum test build.
+  - NORTON IN DETAIL ON cache7 (Daniel 16:47, screenshot 20261117_164746;
+    7.1, 8 MB, 128K, 256 colours; FROM NOW ON OURS / REAL, real = 1.00):
+    CPU 0.978, video 1.02, FPU 0.924.  BMove/A 1.06, /M 1.10, Mem R/W
+    0.962, Function 0.997, Bit Shifts 1.00, Mult/Div 0.964, Branches 1.02,
+    Instruction 0.944, Sort 0.921, Tree 1.00, Search 0.955; Rects 0.967,
+    RoundRects 0.944, Ovals 0.939, Lines 1.01, Picture 1.07, CBits S/A
+    1.02, S/M 1.01, L/A 1.14, L/M 1.14, DrawText 0.893, Scrolling 1.08;
+    FPU per operation 0.86-1.02 (Vector 0.859).  Against cache6 (inverted:
+    CPU 0.99, BMove 1.05 / 1.10, Function 1.03, Lines 1.04, Search 0.97,
+    CBits L 1.14 / 1.14): THE NO-CACHE RULE DID NOT MOVE THE COPIES ON THE
+    IIci (the card's two-clock fetches make cold code cheap here); it slowed
+    general code 1.5-3 % (CPU 0.99 -> 0.978, just outside ~2 %).  Its real
+    test is the IIcx (BMove 1.19 / 1.30 there, five-clock fetches): an IIcx
+    build.  The IIci's copy excess (6-14 %) has another cause; candidate to
+    measure on the bench first: the A-line trap's exception processing
+    (BlockMove and QuickDraw are traps; many small calls).
+  - DECISION (Daniel, 2026-11-17 ~17:00: "If the results are slightly worse,
+    why not revert to cache6? We could literally go on forever like this"):
+    THE NO-CACHE RULE IS TAKEN OUT - unproven on the board, it cost the IIci
+    ~1 % of CPU, and 1.17.5 had weighed it out for the same reasons (the
+    manual gives a range; the chime sounded right).  tg68k.v restored to
+    the copy cache6 was built from (byte-identical; it differs from 868e35e
+    by the KCLK fix only); se30_pace030.v and gen_pace030.py restored from
+    868e35e (the generator regenerates the decoder byte for byte).  KEPT:
+    the KCLK hit gate, iicx_power's latch, iici_sdram's vrd_w3.  The design
+    and its bench results stay above for the record (sim/iici_vid CACHE=11
+    and DCACHE=1 stay as tools).  STOPPING RULE FOR THE IIci (proposed to
+    Daniel with this): Norton CPU and video within ~2-3 % (cache6: 0.99 /
+    1.03) is done; the FPU stays KNOWN ISSUES 60; Instruction / Sort /
+    DrawText and the remaining copy excess are recorded differences, not
+    chased.  The release blocker left: KNOWN ISSUES 66.  NEXT: build cache8
+    (= cache6's behaviour + the power-off latch + clean timing), the board
+    (A/UX power-off, the chime as before, a floppy, a quick Norton), the
+    forum test build.
+
+  - BUILD cache8 (2026-11-17 16:55-18:40; tag 80ddfebc, the tree clean = cache6's
+    pace + iicx_power's latch + vrd_w3; 38,987 ALMs): FIT 95 MIN, TIMING NOT MET
+    -5.498 ns (slow 100C) - left to finish (lesson-long-route-is-suspect; the
+    35-min stop is for builds that add constraints).  ~3,600 failing paths,
+    ALL clk_k (G5) -> clk_sys (G0) into the wrapper's Q decisions, from the
+    kernel's memaddr_delta_regb through its address adders (Add55, Add57), the
+    PMMU's same-clock translation (fast_xlat, fast_hit, busy), k_busstate, and
+    the wrapper's take: as_n_r, cyc_la / cyc_fc / cyc_burst / cyc_fill,
+    pb_addr / pb_n / pb_rem / pb_lane, p_cyc / p_rcred / p_cont, hit_ack,
+    dsack_r, ack_pending, berr_hold, walk_buf (sclr).  Each 9-12 levels: CELL
+    6-8.5 ns, INTERCONNECT 15-17 ns (~70 %); one wire Add55 -> Add57 8.2 ns.
+    THE LOGIC FITS 20 ns; THE PLACEMENT DOES NOT: a cone reaching thousands of
+    registers on a 93 % full device is stretched, and pass / fail flips with
+    placement - cache5 met, cache6 -0.036, cache7 met at +0.133, cache8 -5.5.
+    TIMING CLOSURE (Daniel, 2026-11-17 evening: "Let's do the timing closure
+    first"), before any IIci build is posted.  To design: the cut that takes
+    this cone out of one clk_sys half-period without moving the bus's
+    timing.  Read first: the plan's STAGE 1 DESIGN and "COMPILE 4 REVIEWED"
+    blocks (the same cone, kc_* / kk_* registers, the hit decided without
+    the PMMU terms, option (A)/(B)); KNOWN ISSUES 65.
+  - THE FIRST CUT (2026-11-17 evening): the kernel formed the bus and PMMU
+    address as memaddr_delta = rega + regb, then addr = memaddr_reg +
+    memaddr_delta - two carry chains (cache8's Add55, Add57), the 8.2 ns
+    wire between them.  Now addr and pmmu_addr_log_int are each one
+    three-input sum (memaddr_reg + rega + regb): Cyclone V's ternary carry
+    chain, no wire between adders to stretch (memaddr_delta stays for the
+    brief-extension adder).  Without that hop cache8's worst path arrives
+    ~21.2 ns against 23.4.  PROOF: sim/system's eleven programs at KCLK = 1,
+    HEAD's kernel (a git worktree) against the new: every KTRACE file
+    BYTE-IDENTICAL (~577,000 lines, every kernel input at every clock); all
+    PASS.  Watch items for the compile: the hold pairs v_rdata -> vid_data
+    and opcode_pc -> p_pc (real relationships, guided; -0.06 to -0.37 in
+    cache8's congested fit) - the robust remedy if they persist: v_rdata
+    changing only on the clk_mem edges clk_sys does not share.
+  - BUILD cache9 (7cd0fc12, the ternary address; fit ~118 min): THE ADDRESS
+    CONE IS GONE from the failures.  Left of ours: 32 paths, worst -0.651
+    (slow 100C), m_rdata (clk_mem) -> the cache card's data RAMs (M10K
+    datain): 2 levels, 6.3 ns of wire fanning each bit to the card's ~128
+    blocks, in a 10 ns clk_mem -> clk_sys path.  The rest (-1.217) the
+    framework's ascal.  No failing hold (the v_rdata / opcode_pc pairs met).
+  - THE SECOND CUT (uncommitted): the card's RAM writes registered in the
+    fabric (xc_widx_q / xc_wd_q / xc_dwe_q / xc_twe_q / xc_twd_q) and landing
+    a clk later from them - the fan-out wire gets a whole clk from a
+    register; a lookup whose RAM read meets the landing write on its entry
+    reads undefined data (no_rw_check), so it MISSES (xc_rhaz) - safe, the
+    long comes from memory.  Writes cannot follow a card lookup that closely
+    except a fill followed at once by a read of the same long (a posted
+    write blocks the next take until its S5).
+  - BUILD cache10 (473c304 = cache9 + THE SECOND CUT; started ~22:03
+    2026-11-17, ended 08:03 2026-11-18): DID NOT ROUTE.  Placement fine
+    (38,968 ALMs, 93 %), then 9 h 41 min of routing never converged: 175
+    signals unrouted, 187 wires shared, all in the kernel (Reset, regfile,
+    Add58, micro_state, pmove_dn_regnum ...).  Router peak interconnect 86 %
+    in X67_Y11-X77_Y22 (the kernel's corner) against cache7 73 %, cache8 75 %,
+    cache9 77 %; routing time cache7 5 min, cache8 75 min, cache9 98 min -
+    each cut has pushed the kernel's corner closer to full.  No bitstream;
+    the STA run on it is void.
+    LIKELY CAUSE (not proven): the second cut's hazard compare
+    xc_widx_q == xc_ridx puts one more consumer on the CPU's address (xc_ridx
+    comes from it) right in the congested corner, next to the ternary sum.
+    NEXT, on Daniel's go (a compile is ~2-10 h): keep the registered writes but
+    drop the index compare - xc_rhaz <= any card RAM write landing (no address
+    term), so a lookup in the clk after any landing write misses; per the
+    analysis above that is only a fill followed at once by a read, so the
+    cost is a handful of misses, no correctness change; benches CACHE=7/9/10/11
+    + isweep first.  If that still congests: back to cache9's netlist and
+    take m_rdata's fan-out with a duplicated clk_sys register stage instead.
+  - THE SECOND CUT WITHOUT ITS HAZARD TERM (2026-11-18, Daniel: "please find
+    a solution for the core not passing timing"; this replaces the NEXT
+    above).  cache10's report read first: (1) the hold detours are not the
+    cause - 3,000-4,000 ns in every IIci build, 7,000 ns in the SE/30's,
+    which routes in 5 minutes; (2) one fitting attempt, the failures all in
+    the kernel plus xc_widx_q[10] and xc_d0's read address; (3) the card is
+    184 M10K (8K x 1 slices: 56 for the tags, 128 for the data), each taking
+    13 bits of the CPU's address combinationally - the heavy load on the
+    kernel's corner, and it cannot move (a two-clock hit needs the RAMs read
+    at the take).  THE HAZARD xc_rhaz GUARDED CANNOT OCCUR: the RAMs are read
+    at every clk, but the read that is used is the one at a cycle's take, a
+    phi2 edge with s == 0 (tg68k.v, case (s) 3'd0); a fill is decided at the
+    phi1 edge that ends its cycle or beat and lands at the phi2 edge after
+    it, where s is 5 or 6 - the next take is a CPU clock later; a write's
+    valid bit lands at a phi1 edge; the sweep runs with the card inactive and
+    xc_act rises after its last write has landed.  (The earlier "a fill
+    followed at once by a read" does not exist: no take at that edge.)  So
+    xc_rhaz and its 15-bit compare on the CPU's address are REMOVED, not
+    replaced by a flag; and xc_wd no longer muxes kb_dout in (XC_WUPD 0: only
+    a fill writes data) - 32 fewer loads on the bus's data register, in the
+    same corner.  A simulation-only watch (xc_rdw, translate_off) reports any
+    used lookup that reads an entry a write lands on; +XC_RDW_PLANT reports
+    every such read, used or not (the watch's own test).  BENCHES
+    (sim/iici_vid, seven runs side by side, 9 min): CACHE=7 XCARD=2 new
+    against 473c304 - the whole output IDENTICAL (7,359 hits, 1,478 misses,
+    D7 0); XCARD=1 SDRAM=1 PASS (6,741 / 1,362, D7 0); CACHE=9 PASS (7,139 /
+    23, 0 decisions on RAM); CACHE=10 PASS; CACHE=11 XCARD=2 XON its figures
+    as last night's run of 473c304 (3,257 / 1,462; its "starved" verdict is
+    the timing program's, as then); the watch 0 in all; the plant 2,578
+    (fails as it must).  BUILD cache11 follows (sim/iici_build.sh, new: the
+    IIci's stamp / build / sta_corners_iici / archive by label).  If its
+    router's peak is again past ~80 %: the levers with real mass are
+    Daniel's - the framework's YC and ALSA outputs (~520 ALMs), or the
+    128 KB card option (138 of the 184 M10K).
+  - BUILD cache11 (634d27ee, 2026-11-18 09:14-10:11, 56 min in all): ROUTED
+    AND TIMING MET AT EVERY CORNER.  38,985 ALMs (93 %); router peak
+    estimate 76 % (X56_Y23-X66_Y34; cache10 86 %), routing 24 min 42 s
+    (cache9 98 min, cache10 9 h 41 min without converging).  The flow's
+    multicorner summary: worst setup +0.070 (clk_sys), worst hold +0.047 -
+    nothing negative, the framework's ascal included.  sta_corners_iici:
+    worst +0.047 over every corner, the capture met by A or B at each
+    (best margin 0.98-1.40), SDRAM outputs >= 2.46 / 1.27, no combinational
+    loop in the STA report.  output_files/MacIIci_cache11.rbf, md5
+    912b0ca3f2e90f1f0c2f7aff7f6dd18a.  NOT YET ON THE BOARD.  The margins
+    are thin (+0.05 to +0.13 for ours): the device is still 93 % full and
+    the card's 184 M10K still load the CPU's address - a later change may
+    tip it again; the levers above stand.
+    THE TASK SCHEDULER RUNS ITS JOBS AT BACKGROUND PRIORITY (Daniel saw the
+    fitter at 600 MB where it is usually ~3.5 GB): task priority 7 =
+    below-normal CPU, memory priority 2, so Windows trimmed the fitter's
+    working set with 5 GB free.  Raised on the running process (normal, 5)
+    at 09:57; from now on tasks are created with -Priority 4.
+  - cache11 ON THE BOARD, NORTON (Daniel, 2026-11-18 10:29, screenshot
+    20261118_102929; System 7.1, 8 MB, 128K card; ours / real, real = 1.00):
+    CPU 0.988, video 1.03, FPU 0.925 - cache6's figures (0.99 / 1.03), as
+    it should be: cache11 is cache6's pace with the timing closed.  CPU:
+    BMove/A 1.05, /M 1.10, Mem R/W 0.963, Function 1.03, Bit Shifts 1.00,
+    Mult/Div 0.964, Branches 1.02, Instruction 0.943, Sort 0.921, Tree 1.00,
+    Search 0.968.  Video: Rects 0.970, RoundRects 0.957, Ovals 0.962, Lines
+    1.04, Picture 1.08, CBits S/A 1.03, S/M 1.03, L/A 1.14, L/M 1.14,
+    DrawText 0.906, Scrolling 1.08.  FPU per operation 0.861 (Vector) to
+    1.02.  WITHIN THE STOPPING RULE (CPU and video within ~2-3 %); the FPU
+    stays KNOWN ISSUES 60; Instruction / Sort / DrawText and the large
+    copies are the recorded differences.  The build boots and runs Norton
+    with the card: its first board test.  THE FLOPPY (Daniel, 2026-11-18): format,
+    write, unmount, mount, read - all pass.  Left for this build: A/UX's
+    Shut Down powering off.
+  - A/UX's SHUT DOWN STILL DOES NOT POWER cache11 OFF (Daniel, 2026-11-18): a
+    blank desktop, the mouse frozen, a click from the speaker; no fsck at
+    the next start - the shutdown itself completed.  YESTERDAY'S READING
+    CORRECTED: boardinit's jump table (unix, $5882A: words, index machineID
+    - 4) sends machineID 9 to the RBV / 25 MHz case = the IIci (11 the OSS
+    = IIfx, 16 the Egret + RBV = IIsi); and dopowerdown's case 9 is the
+    simple one - ANDI.B #$FB,([via2_addr]) with via2_addr $50026000, the
+    bit HELD low - not the pulse through $400.  So the latch added to
+    iicx_power.v was not the IIci's problem (it stays: harmless, the
+    Guide's behaviour).  BENCH (tb_iici_machine, that instruction through
+    that pointer, MMU off): the RBV is read ($8F), written $8B, and
+    poweroff_req rises - the machine side works there.  MacIIci.sv blanks
+    VGA and holds reset on pwr_off exactly as MacSE30.sv does for the IIcx,
+    so the desktop still showing means `off` was never set on the board.
+    NOT YET KNOWN: whether dopowerdown runs at all on the IIci (the Finder's
+    Shut Down may pass real_shutdown other flags), or whether its write
+    misses the RBV with the MMU on.  BOARD TESTS THAT SEPARATE THEM: (1)
+    A/UX, root shell: `powerdown` (the system call with the power flag) -
+    off = the Finder's path differs, hang = the write / hardware path; (2)
+    Mac OS on cache11, Special > Shut Down: the screen dark = the top's
+    power path works.
+    THE ANSWER (Daniel's tests, 2026-11-18): Mac OS's Shut Down powers
+    cache11 off properly; A/UX's `powerdown` "powered off the machine, but
+    left the desktop frozen on screen"; no fsck after it or after the
+    Finder's Shut Down.  THE MACHINE WAS GOING OFF ALL ALONG - ONLY THE
+    PICTURE WAS WRONG: the IIci's video timing is the RBV's, the RBV sat in
+    the machine's reset while the power was off (hc, vc, ce_pix held), so
+    no pixels and no sync left the core and the display kept its last
+    frame - under A/UX the desktop.  cache6's "did not power off" was the
+    same picture.  FIX (0e8b6bc): iici_machine.v power_off (the top's
+    pwr_off) - the RBV alone stays out of reset while the power is off
+    (rbv_reset_n = via_reset_n || power_off); the top forces the picture
+    black as before and resets the RBV with the rest when the power comes
+    back.  With power_off low the logic is what it was.  BENCH
+    (tb_iici_machine, forced): running 35 lines / 30,241 pixel enables a
+    ms; power off with the machine in reset 35 / 30,240; in reset without
+    the fix 0 / 0 (the board's case); out of reset 35 / 30,240.
+  - BUILD cache12 (0e8b6bc6, started 11:07, Task Scheduler at normal
+    priority): STOPPED at 12:53 after 77 MIN OF ROUTING (Daniel: "leave
+    them for a reasonable amount of time and then stop them").  Router
+    peak estimate 77 % in X22_Y11-X32_Y22 (cache11: 76 %, routed in 25
+    min); nothing else was logged - a stopped fit writes no report.  THE
+    RECORD OF ROUTING TIMES: met timing at 5, 17 and 25 min (cache7, 5,
+    11), -0.036 at 20 (cache6); 75 min failed -5.5 (cache8), 98 min failed
+    -0.65 (cache9), cache10 never routed.  NOTHING THAT ROUTED PAST ~30 MIN
+    HAS MET TIMING: the limit for a route is about 40 minutes, not 100.
+    The change was one more input on the RBV's reset gate; at 93 % full
+    any change redraws the placement.  cache11 STAYS THE BUILD IN HAND: it
+    meets timing and is board-tested; its one known fault is this picture
+    after an A/UX shut down (the machine is off; the Power key starts it).
+  - YC AND ALSA OUT (Daniel, 2026-11-18: "Get rid of that and the ALSA"):
+    MacIIci.qsf MISTER_DISABLE_YC (S-Video / composite: 15 kHz only, no
+    IIci monitor has it) and MISTER_DISABLE_ALSA (the Linux side's audio;
+    the core has no MIDI path out).  KEPT on his word: the scaler's
+    filtering and video_freak ("all the Macs need the v-integer scaling to
+    look decent"); the 128 KB card - unless FUTURE ADDITIONS 18 (the
+    rotated Portrait Display) needs its room.  sim/iici_build.sh now stops
+    a route 40 min after it begins (ROUTE_LIMIT) and tasks run at
+    -Priority 4.
+  - BUILD cache13 (f50f5d6f: the RBV fix + YC / ALSA out): 38,343 ALMs
+    (91 %, 642 fewer), router peak 73 %, ROUTED IN 4 MIN 47 S - and NOT
+    MET: setup +0.016, ONE hold path -0.359 at every corner, iici_sdram
+    v_rdata[30] -> iici_mdu vid_data[30] (clk_mem -> clk_sys), the pair
+    the 0.3 ns fitter guide had held since cache2.  (A quick route is no
+    promise: this path is skew, not congestion.)
+  - THE VIDEO LONG LEAVES ONLY BETWEEN clk_sys EDGES (631e420): iici_sdram
+    pops its video buffer only under !sample_en, so v_rdata and v_ack never
+    move on an edge the MDU samples (v_hold keeps every later pop and the
+    acknowledge's fall two clk_mem on, between edges again); the MDU takes
+    each long at the edge it did.  MacIIci.sdc: the fitter guide for the
+    pair replaced by set_false_path -hold with that reason.  A simulation
+    watch (VRD) reports a move on a shared edge; +VRD_PLANT forces one (631
+    reports).  sim/sdram_iici PASS 18; sim/iici_vid SDRAM=1 DEPTH=3
+    IDENTICAL to the tree before, CACHE=7 XCARD=2 and CACHE=2 PASS, the
+    watch 0.  The benches never saw the old logic start a long on a shared
+    edge: the rule makes a guarantee of what happened in practice.
+  - BUILD cache14 (631e4209 = cache13 + that): MET AT EVERY CORNER, worst
+    +0.019 (hold, fast -40C), setup +0.318; the capture met by A or B at
+    each corner (0.985-1.404); no combinational loop in the STA report.
+    38,244 ALMs (91 %).  BUT router peak 83 % in X67_Y11-X77_Y22 and 31 MIN
+    of routing, against cache13's 73 % and 5 min for one condition's
+    difference: the kernel's corner is still the knife-edge, YC and ALSA
+    notwithstanding.  output_files/MacIIci_cache14.rbf, md5
+    3954c74189cd94a82d54831fd4ff2e6c.  NOT YET ON THE BOARD: A/UX's Shut
+    Down (the screen dark), the video at 256 colours and Portrait (the
+    SDRAM's video path changed), a quick Norton.  THE CANDIDATE FIRST FORUM
+    TEST BUILD.  Open, Daniel's: whether to build the card at 32 KB now.
+    cache14 ON THE BOARD, NORTON (Daniel, 2026-11-18 15:10, screenshot
+    20261118_151045; 7.1, 8 MB, 128K card; ours / real IIci): CPU 0.990,
+    video 1.03, FPU 0.924 - cache11's figures (0.988 / 1.03 / 0.924); every
+    test within 0.01 of cache11's except Tree 1.02 (1.00).  It boots and
+    draws at 256 colours with the SDRAM's video change in.  A/UX's SHUT DOWN
+    NOW LEAVES A DARK SCREEN (Daniel, 2026-11-18): the RBV fix confirmed on
+    the board; the A/UX power-off item is CLOSED.  THE PORTRAIT DISPLAY
+    checked and fine (Daniel): cache14 IS BOARD-CHECKED - boot, 256 colours,
+    Portrait, Norton, A/UX's shut down.
+
+**END OF SESSION 2026-11-18 (closed by Daniel ~16:15: "good job") - READ THIS TO RESUME.**
+THE FIRST IIci FORUM TEST BUILD IS OUT: output_files/MacIIci_dev_release1.rbf = build cache14 (md5
+3954c74189cd94a82d54831fd4ff2e6c, commit 631e420; timing met at every corner, worst +0.019 ns; 38,244 ALMs,
+91 %), board-checked by Daniel (boot, 256 colours, the Portrait Display, Norton 0.990 / 1.03 / 0.924 of a
+real IIci, A/UX's Shut Down to a dark screen; the floppy passed on cache11).  ROMs: C:/temp/Mac/IIci/IIci
+ROMS.zip (boot0 = the 368CADFE IIci ROM, boot2 = the shared ADB firmware), both verified.  iici pushed by
+Daniel to 76c8514.  The blocks above ("THE SECOND CUT WITHOUT ITS HAZARD TERM" to "cache14 ON THE BOARD")
+and KNOWN ISSUES 66 have the day:
+  - timing closed: the card's hazard flag removed (it could not fire), YC and ALSA out, the video long
+    leaving only between clk_sys edges (the v_rdata -> vid_data hold path gone by design);
+  - KNOWN ISSUES 66 PROVEN NetBSD's (pmap_enter and physical page 0 = the IIci's frame buffer): the kernel
+    on C:/temp/Mac/NetBSD-WSFBPA0.iso quits X cleanly; no PR draft wanted for now;
+  - A/UX's "hang" at shut down was the display keeping its last frame (the RBV in reset): fixed, confirmed;
+  - the Task Scheduler runs jobs at background priority: create tasks with -Priority 4;
+  - a route past ~40 min has never met timing: sim/iici_build.sh stops it (ROUTE_LIMIT).
+STILL THE KNIFE-EDGE: cache13 (73 % peak, 5 min) and cache14 (83 %, 31 min) differ by one condition.  Four
+fitter-only min-delay guides remain in MacIIci.sdc (clk_sys <-> clk_k, into the SDRAM's x* samplers,
+opcode_pc -> p_pc): a roomy fit can put such a pair side by side (cache13's failure) - the cure is the one
+used for v_rdata, the two sides never moving and sampling on one edge.
+NEXT (Daniel's order): wait for forum reports on dev release 1; then, ON HIS WORD, FUTURE ADDITIONS 18 (the
+Portrait Display rotated for a monitor on its side) on its own branch off iici - that build is to be the
+RELEASE CANDIDATE; the 128 KB card stays unless rotation needs its room, then the card at 32 KB (and Norton
+re-measured).  Never cut: the video scaling / V-integer options.  Housekeeping: Task Scheduler jobs
+SE30_cache11 .. SE30_cache14 are finished and still registered (delete on his OK); cr_ie_info.json and a
+few run logs lie untracked.
+
+**THE ROTATED PORTRAIT DISPLAY (FUTURE ADDITIONS 18, 2026-11-19, branch `iici-rotate` off iici 462ba95; Daniel: "Yes, build it").**
+- WHY NOT THE ARCADE BLOCK: sys/arcade_video.v screen_rotate writes every pixel as its own 32-bit DDR
+  write and never looks at DDRAM_BUSY - enough at an arcade's 6-8 MHz, not at the Portrait Display's
+  57.14 MHz, where consecutive pixels land a picture-width apart.
+- BUILT: rtl/iici_rotate.v.  Eight lines (a strip) collect in block RAM (eight byte-wide RAMs, two strips
+  deep, 16 M10K); each column of a strip is eight adjacent pixels of the turned picture = one 64-bit word,
+  so a strip leaves as 640 word writes (one a clock while DDR takes them: read-ahead + one holding word),
+  with the busy handshake, while the next strip fills.  Budget: 640 words in 6,656 clocks.  H = 870 is not
+  a multiple of 8: clockwise the first strip is 6 lines, anticlockwise the last; the two spare bytes land in
+  the out row's padding (stride 880).  Frame buffer at DDR 0x24000000 (the arcade block's three 8 MB
+  slots), 8 bpp through the scaler's palette loaded with a grey ramp (exact greys) - MISTER_FB and
+  MISTER_FB_PALETTE on in MacIIci.qsf.  Three buffers: written / shown / newest finished; the shown one
+  always takes the newest finished (the arcade block's buf_next goes back to an older frame when the
+  scaler's frames come faster); FB_EN only while the shown buffer holds a whole frame written with rotation
+  on.  The OSD's setting synchronised into clk_vid (two flip-flops).
+- OSD: "Portrait rotated: No / Clockwise / Anticlockwise" (status[16:15]); Portrait only; takes effect at
+  once (display only, no reset).  Clockwise = the top row becomes the right-hand column.  Rotated: aspect
+  870:640, video_freak's integer scales off (they measure the unrotated picture); the analogue VGA output
+  stays upright, as on the arcade cores.  One frame more latency.
+- BENCH sim/rotate (tb_iici_rotate.v, run.sh, matrix.sh): the RBV's Portrait timing, a picture different
+  at every pixel and frame, a DDR model with BUSY in random runs; each frame's buffer compared pixel by
+  pixel with the frame turned as asked; direction changed between frames, rotation off and on once; FB_EN
+  and the shown buffer checked at every scaler vblank.  matrix.sh, ALL PASS (7 frames, 558,080 writes
+  each): base (50 % busy), busy75, cegap (pixel enable 189/358), fastvbl / slowvbl (scaler frames 1.6x
+  faster / 2.2x slower than ours), ll (FB_LL).  PLANTS FAIL as they must: 1 = a clockwise frame with the
+  anticlockwise strip phase (556,800 errors), 2 = one DDR write lost (8 errors).  LIMIT: at 90 % busy a
+  strip's words no longer fit its time (the first, three-clock sender overran even there - replaced).
+- BUILD rot1 (0939df8, 10:35): synthesis fine (block memory +137,216 bits = the eight lane RAMs + the
+  scaler's palette, exactly), placement done; ROUTING STALLED - 78,078 of 78,585 signals after an hour,
+  "an exceedingly large amount of congestion", peak 79 % at X22_Y58-X32_Y69 (NOT the kernel corner
+  X67_Y11-X77_Y22 of cache10).  Stopped by hand at 12:05 after ~62 min of routing; no bitstream, tree
+  restored.  THE ROUTE-LIMIT WATCHER IN sim/iici_build.sh DID NOT FIRE (its first real test: cache14
+  routed in 31 min, cache12 was stopped by hand); its conditions all hold when replayed by hand - give it
+  a per-minute heartbeat in the log before the next build.  What sits in X22_Y58-X32_Y69 is not yet known.
+- WHAT ROTATION COSTS (synthesis of 462ba95 vs rot1): LUTs 57,826 -> 58,482 (+656), registers 31,643 ->
+  32,021 (+378), block memory +137,216 bits; the rotator 149 LUTs / 301 registers; ascal +11 LUTs (its
+  frame-buffer read path is already there for the Linux framebuffer - only the palette is new); the DDR
+  port's bridge ~230 LUTs.  ~400 ALMs on cache14's 38,244: the knife-edge crossed, no one block too big.
+  In cache14's placement the congested region held ascal, the RBV, the floppy and the SCC - the video side.
+- DANIEL 2026-11-19: "Routability setting" - MacIIci.qsf FITTER_AGGRESSIVE_ROUTABILITY_OPTIMIZATION ALWAYS
+  (the placer spreads for the router; costs timing effort, no functional change).  Build rot2.  If it
+  fails: the cache card at 32 KB (Norton re-measured).
+- BUILD rot2 (74d7cb1) MET AT EVERY CORNER: routed in 6.5 min (rot1: stalled past an hour), router peak
+  72 % in the same X22_Y58-X32_Y69 (rot1 79 %); worst slack +0.102 ns over every corner (capture excepted,
+  A or B met at each); 38,402 ALMs (92 %), 427 M10K; no combinational loop; the whole build 41 min.
+  output_files/MacIIci_rot2.rbf md5 6af98884.  The 40-min watcher was replaced by hand at 12:25 with a
+  70-min one (Daniel: give the setting time); neither had to act.  NOT YET ON THE BOARD (Daniel):
+  Portrait rotated both ways at 1/2/4 bpp, the greys, No <-> rotated while running, the 640 x 480 monitor
+  unchanged, a quick Norton (the routability setting moved placement; the core's clocks did not change).
+  Task Scheduler jobs SE30_rot1 / SE30_rot2 finished, still registered (delete on Daniel's OK).
+- rot2 ON THE BOARD (Daniel, 2026-11-19 13:24, photo): IT WORKS - Portrait rotated, System 7.5.5
+  desktop upright on a monitor on its side.  Text looked uneven ("missing lines", letters unevenly
+  spaced): the 640 Mac columns become 1,080 HDMI lines (x1.6875) by nearest neighbour; the aspect
+  measured from the photo is ~1.36 (870:640 = 1.359).  No integer scale fits (2 x 640 > 1080).  CURE =
+  the framework's scaler filter: MiSTer has a preset for vertical displays that "makes it look much
+  better" (Daniel).  Point users to it in the README / forum note.
+- BOARD CHECKS (Daniel, 2026-11-19): DONE - anticlockwise, switching No <-> rotated while running, the
+  640 x 480 monitor unchanged.  LEFT FOR WHEN HIS ROTATING STAND COMES: 1 and 2 bpp rotated, and a quick
+  Norton on rot2 (FUTURE BOARD TESTS).
+- rot2's SCREENSHOT (Daniel, 13:22) was the unrotated 640 x 870 capture stretched into 870 x 640: hps_io's
+  video_rotated was unconnected (the arcade block drives it).  Connected (e5ce21b); the rotation option
+  greyed out with the 640 x 480 monitor (9e156ad, D2 + status_menumask bit 2).  Main_MiSTer (video.cpp,
+  read 2026-11-19): video_rotated swaps width/height in its scaling sums; the vertical scaler filter is
+  the filter for the vertical axis, NOT chosen by rotation; osd_rotate (MiSTer.ini) turns the OSD for any
+  core, its option 3 alone follows the core (analogue only); the screenshot code was not read.
+- BUILD rot3 (dce08cf, 13:44): routed in 5.8 min (peak 65 %), 38,313 ALMs, no loop - TIMING NOT MET,
+  -0.655 ns: capture A's dq_q[8] -> dq_r[8] (pin AE24, X82_Y0, the bottom-right corner) took 6.54 ns of
+  data against ~5.9 at the slow corners; every capture figure is rot2's, that hop 1.2 ns worse on every
+  bit's worst.  At slow 100C capture B fails its own setup (-0.140, as in rot2), so there NEITHER capture
+  is whole.  The fitter-only set_max_delay 7.0 on dq_q -> dq_r (MacIIci.sdc) is a request the
+  routability-first placer can lose: rot2 met by luck.  output_files/MacIIci_rot3.rbf (md5 97bb7b11) is
+  NOT a candidate.  PROPOSED: place every dq_r beside its pin by location assignment (as pll_hdmi is
+  pinned), so no fit can move it.
+- rot3 ON THE BOARD (Daniel, 14:28; functional checks only - rot3 is not a candidate): the rotation option
+  greys out with the 640 x 480 monitor; screenshots now the right shape (794 x 1080 = 640:870, upright).
+  The OSD is not turned by the core (as Main_MiSTer's source said): users set osd_rotate=1 or 2 in
+  MiSTer.ini - for the README / forum note with the vertical-display filter.
+- rot3 PER BIT (slow 100C, capture A): dq_q -> dq_r failed on bits 8 (-0.655), 11 (-0.339), 4 (-0.093) only;
+  every dq_r sat in the device's middle by its consumers (back-annotated: rows 36-40), the far pins' bits
+  furthest; their next hop had 3.5-4.6 ns spare.  FIX 78e21ed: those three dq_r pinned by LAB location
+  halfway to their pins (LAB_X61_Y18 / X61_Y20 / X52_Y19 - real sites, from rot3's placement; LAB-level
+  assignments are accepted by 17.0 Lite).  The other 13 left free.
+- BUILD rot4 (78e21ed) MET FOR OURS AT EVERY CORNER: 38 min, routed in 7 min (peak 66 %), 38,369 ALMs,
+  427 M10K, no loop.  Capture A's dq_q -> dq_r now +0.215 / +0.265 at the slow corners (rot3 -0.655); a whole
+  capture at every corner (A slow, B fast).  Every path but ascal's: setup +0.137, hold +0.088 worst.
+  sta_corners' "-0.180 NOT MET" is ascal's alone (o_h_poly_t -> o_h_poly_pix, the HDMI clock, slow -40C) -
+  accepted (Daniel 2026-11-16: the framework scaler's timing is not a blocker).  output_files/MacIIci_rot4.rbf md5 f4325c8b = THE CANDIDATE:
+  rot3's logic (video_rotated, the greyed option) + the pinned capture.  Board: a boot and the rotated
+  picture.
+- rot4 NORTON (16:06, 13", 256 colours): CPU 0.988, video 1.02, FPU 0.925 = cache14's.  Every board
+  check of the rotation done: rot4 IS THE RELEASE CANDIDATE (Daniel's word on the release itself).
+- rot4 ON THE BOARD (Daniel, 2026-11-19 ~15:20): rotated black and white and 4 greys work (FUTURE BOARD
+  TESTS 18: 1 and 2 bpp DONE; the Norton run left for the stand).  Noticed: 16 Greys smooth, 16 "Colors"
+  patterned.  Expected from the one video line = blue (the core shows vid_b as grey on all three; Colors
+  mode leaves the standard 16 colours' blue parts, and the Finder dithers).  NOT OPEN: Colors on the
+  Portrait Display was settled 2026-11-15 ("THE PORTRAIT DISPLAY'S BLUE PICTURE": a video of a real
+  Portrait Display on a Quadra 700 shows the button selectable) - authentic.  Board (Daniel): Portrait
+  rotated both ways at 1/2/4 bpp, the greys, switching No <-> rotated live, the 640 x 480 monitor unchanged.
+
+**END OF SESSION 2026-11-13 (closed by Daniel ~00:00 2026-11-14) - READ THIS TO RESUME.**
+The IIci was built end to end this session, on `iici` (latest 5a246cf, NOT pushed), each step from the
+documentation with its plan block above: BURST FILLS; THE MDU; THE IIci MACHINE; THE RBV; THE PORTRAIT
+DISPLAY (Daniel: in the first release); THE MacIIci TOP AND ITS SDRAM (Daniel: 150 MHz, exact timing);
+THE COMPILES. State: compile 5 fits (38,687 ALMs) and routes, -1.555 ns: the SDRAM's sd_addr mux (the
+CPU decision, -1.56) and dq_w[11] (far-corner pin, -0.35); everything else met. STOPPED on Daniel's rule
+("If this compile fails, then do not proceed with another one"). NEXT, on his go: (a) a pipeline register
+before every SDRAM pin, (b) a location for dq_w[11]/[8]; benches; compile 6; then
+scripts/sta_corners_iici.tcl for the capture phases (PROVISIONAL), then the board. Open, recorded: the
+video sharing the SDRAM (0.75 % late; bank interleave before 8 bpp / portrait 4 bpp), Table 12-4's 8 bpp
+gap, the video interrupt and the RBV driver under the real ROM (board), the cache card (next feature).
+Untracked and left alone: sim/machine/run_rom512.log, sim/regression.log.2_cacr0.
+
+**END OF SESSION 2026-11-12 (night, ~23:30, Daniel closed it: "We will continue tomorrow") - READ THIS TO RESUME.**
+- Branch `iici`, all committed, NOT pushed (the last: a27d37c the FPU,
+  bcee411 its plan block). One untracked file, sim/regression.log.2_cacr0
+  (the release regression's CACR = 0 part; its siblings are ignored) -
+  Daniel has not said keep or delete.
+- DONE THIS SESSION (the blocks above, in order: "REVIEW AND FIX", "ITEM 7
+  BUILT", "THE 68882 AT 25 MHz"):
+  - compile 4's miss and loop fixed: the kernel's DSACK and data picked
+    by registers, the hit only in the step enable (test compile 5);
+  - item 7: the bus in clk_k registers (kb_*), the devices on phi2,
+    DSACK*/BERR sampled at the phi1 edge (test compile 6: every kernel
+    clock pair met);
+  - the 68882: the APU's datapath built to what the microcode runs, no
+    clock count changed (test compile 7: clk_sys +3.1).
+  AT 25 MHz THE CPU, ITS BUS AND THE FPU MEET in the SE30_KCLK vehicle;
+  only the vehicle's own 150 MHz SDRAM controller fails (-2.2).
+- NEXT, in this order (told to Daniel, not yet answered as an order):
+  (1) harden the thin take: clk_k -> clk_sys is +0.07 ns (the kernel ->
+      the wrapper's berr_hold and pb_dout, phi2-edge registers): write
+      them from clk_k (berr_hold clears at phi1; the posted write's data
+      from kb_dout); the same KTRACE benches; about an hour.
+  (2) the IIci section of this plan FROM THE DOCUMENTATION, before RTL:
+      the MDU's RAM/ROM cycle lengths at 25 MHz and an SDRAM controller
+      for a 50 MHz clk_sys that starts from the registered bus; the RBV
+      (video from SDRAM, its VIA2, the refresh cost Norton's figures
+      carry); the cache card (Off / 32 KB / 128 KB; hit 2 clocks, miss
+      +7); the 512 KB ROM and the machine's own files (MacIIci project,
+      iici_machine.v). The Guide's IIci chapters are not read yet; ask
+      Daniel for any MDU/RBV documents and the ROM image.
+  (3) build: memory first, then the RBV, then the cache card.
+- DECIDED BY DANIEL (2026-11-12): no SE/30 or IIcx build from this branch
+  yet - "When the IIci is completed, we will incorporate any useful
+  improvements into the IIcx and SE/30 as well." So no identical-build
+  check, board test or merge of the shared files to dev until then.
+- The vehicle's bitstream (output_files/MacSE30.rbf, compile 7) is not for
+  the board: 150 MHz SDRAM, every device clock 1.6 times fast, no deck.
+- Benches as they stand: sim/system and sim/machine take KCLK (and KBUS
+  for a reference wrapper); reference = sim/machine/ref_tg68k_berrlate.v;
+  compare with ktrace_cmp_masked.py (line for line) or ktrace_steps.py
+  (kernel steps; the vehicle's memory cycles are five clocks). The traces
+  are not kept (regenerate: machine 2 min a boot, system ~35 min).
+
+**END OF SESSION 2026-11-12 (evening, Daniel closed it) - READ THIS TO RESUME.**
+- Branch `iici`, stage 1 RTL UNCOMMITTED in the working tree (tg68k.v,
+  se30_cache030.v ASYNC, sim/machine + sim/system tb/run.sh KTRACE hooks,
+  ktrace_cmp.py, ref_tg68k_berrlate.v; this plan). Commit when Daniel asks.
+  MacSE30.qsf restored after compile 4 (SE30_KCLK swapped in for
+  USE_DBG_PROBES during the build; QUARTUS_REVISION=MacSE30 needed now
+  that MacIIcx.qsf sits beside it).
+- PROVEN in sim: stage 1 is exact - every kernel input at every phi1 edge
+  equals today's logic (KCLK = 0 identical to HEAD; KCLK = 1 identical to
+  the berr-late reference at KCLK = 1, timetest's table walks included).
+- PROBLEM (test compile 4, -23.6 ns): the kc_ decisions (cache hit, posted
+  write's acknowledge, take) are combinational from the kernel's request
+  into its clkena/dsack/din in the same CPU clock: kernel out ~14.5 ns
+  (address -> PMMU fast_xlat -> busy -> busstate) + wrapper ~6 + kernel in
+  ~22 = over 40 ns; plus a 98-node combinational loop (a hit's DSACK 00 ->
+  kernel port_room -> memmaskmux(3) -> moves_fc_override -> FC -> i_hit).
+- SUPERSEDED 2026-11-12 (night) by the "REVIEW AND FIX" block above: the
+  data and DSACK picked by registers - neither option needed; built,
+  benches exact; TEST COMPILE 5: no loop, clk_k -> clk_k +4.8 ns.
+  NEXT: item 7 (the bus registered on clk_k), Daniel's decision.
+- OPTIONS, Daniel to choose (asked at the close, unanswered):
+  (A) THE SHORTCUT (recommended to try first, ~1 h compile): decide a hit
+      from the logical address, FC and busstate without the PMMU's busy/
+      park terms (the 68030's caches are logical, looked up beside the
+      ATC), so the chain may fit; work out the PMMU-busy/faulted cases
+      (a hit while a walk or fault is pending) and break the loop (the hit
+      must not reach FC through dsack). Then test compile 5.
+  (B) "Register them": one more CPU clock from every request to its
+      acknowledge; the wrapper sees registered kernel outputs (item 7
+      falls out of it). Estimated +3 to +20 % clocks (timetest), +13 to
+      +18 % (boot) - likely misses Norton ~2 %; the fallback, measured
+      properly before any decision.
+  Also open: the pace's p_rel -> kk_pgo_pt/pn path (-6.2, clk_sys ->
+  clk_k: the next-P budget chain); item 7 for the kernel -> device and
+  SDRAM pairs; the identical-build check of KCLK = 0 before any merge.
+
+**END OF SESSION 2026-11-11 (night, ~23:45, Daniel closed it) - READ THIS TO RESUME.**
+- Branch `iici` (from dev 9666a1d), all committed, NOT pushed. Read the
+  "IIci TIMING TEST 1" block above top to bottom: it holds the whole
+  chapter (test 1, the corrections, way B, the layout, Norton's reference,
+  the cache card, test compiles 2 and 3).
+- PROVEN: the kernel on its own clock (KCLK, clk_k = 25 MHz) meets timing
+  inside itself (+5.7 ns, test compile 3, 38,593 ALMs without the deck).
+- NEXT SESSION = STAGE 1, wrapper only (rtl/tg68k/tg68k.v, all under KCLK
+  so the SE/30 and IIcx stay token-identical in effect):
+  (1) latch din/dsack/berr/ack at the phi1 edge s 4 -> 5 (EARLYMON proved
+      it safe); the berr-in-wait-state case one CPU clock later via a
+      holding state; berr_hold only at phi1 edges;
+  (5) the pace's credits at that edge and p_due registered at phi1 edges
+      (assert in the benches that no decode beat falls on the first phi1
+      after a release);
+  (7) register the kernel's bus outputs (address, data, FC, SIZ, R/W) in
+      the wrapper - devices, cache and SDRAM see wrapper registers;
+  (3) the I/D caches in MLAB with asynchronous read (Daniel approved);
+  (4) posted writes: decide from phi1-launched terms or one clock later -
+      measure;
+  then the SDC multicycles from the phi1-only wrapper registers to clk_k,
+  the benches (machine KCLK=0/1 both machines, system timetest - release
+  clocks identical where the design says so), and test compile 4.
+- Then the IIci machine itself (own files, the layout block): MacIIci top,
+  iici_machine.v, MDU, RBV (screen scanned from SDRAM), the SDRAM variant
+  for a 50 MHz clk_sys, the cache card (OSD Off / 32 KB / 128 KB). Target:
+  Norton's reference IIci (128K card, 8-bit) within ~2 %.
+- Still pending with Daniel from earlier: the NetBSD PR filing decisions.
 
 **END OF SESSION 2026-11-11 (evening, Daniel closed it) - READ THIS TO RESUME.**
 - RELEASED 20261110: MiSTer-devel master = danielb0 main = 82aff53 (one

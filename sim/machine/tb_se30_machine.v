@@ -51,6 +51,11 @@ module tb_se30_machine;
   // the IIcx build (plan 14.3 step 4): run.sh's IICX=1 sets this; the same
   // ROM, the same checks, the card in slot $9 in place of the 1-bit video
   parameter IICX = 0;
+  // KCLK=1 (run.sh): the kernel on its own clock, clk_k = clk_sys / 2 (tg68k.v
+  // CLOCKING; the IIci work), phi from it as MacSE30.sv's SE30_KCLK makes it
+  parameter KCLK = 0;
+  parameter ROM_AW = 16;               // 17: a 512 KB ROM image (ROM=<the IIci ROM> run.sh)
+  localparam MEMLEN = KCLK ? 5 : 4;      // a RAM or ROM cycle's clocks (below, at the meter)
   // the memory (plan 13.6): RAM_SIZE 0-3 = 8/16/32/64 MB, on a MODULE_MB
   // 32/64/128 MB module (64 and 128: 1024-column chips; 128: a second chip
   // on the inverted nCS, as tb_se30_sdram has it)
@@ -60,8 +65,8 @@ module tb_se30_machine;
 
   reg clk_mem = 0;
   always #5.319 clk_mem = ~clk_mem;
-  reg clk_sys = 0;
-  always #15.957 clk_sys = ~clk_sys;
+  reg clk_sys = 0, clk_k = 0;
+  always begin #15.957 clk_sys = ~clk_sys; if (clk_sys) clk_k = ~clk_k; end   // one process: no race between the two
   // transport delays (an assign's delay is inertial and would swallow a
   // 5.3 ns pulse behind a delay longer than that)
   reg clk_sdc = 0, clk_capa = 0, clk_capb = 0;
@@ -70,8 +75,11 @@ module tb_se30_machine;
     clk_capa <= #(10.372) clk_mem;                     // 0.266 ns before the next clk_mem edge
     clk_capb <= #(8.377)  clk_mem;                     // 2.261 ns before
   end
-  reg phi = 0;
-  always @(posedge clk_sys) phi <= ~phi;
+  reg phi_t = 0, tk = 0, tk_q = 0;
+  always @(posedge clk_sys) phi_t <= ~phi_t;
+  always @(posedge clk_k) tk <= ~tk;
+  always @(posedge clk_sys) tk_q <= tk;
+  wire phi = KCLK ? (tk ^ tk_q) : phi_t;
   wire phi1 = !phi, phi2 = phi;
   reg sdram_reset_n = 0, reset_n = 0;
 
@@ -135,9 +143,9 @@ module tb_se30_machine;
   wire  [1:0] dsack_n;
   wire        cpu_as_n, cpu_rw_n, berr, halted, reset_out_n;
 
-  se30_machine #(.DECLROM_HEX("declrom.hex"), .FPU_UCODE("../../rtl/fpu/ucode/"), .IICX(IICX)) machine (
+  se30_machine #(.DECLROM_HEX("declrom.hex"), .FPU_UCODE("../../rtl/fpu/ucode/"), .KCLK(KCLK), .IICX(IICX), .ROM_AW(ROM_AW)) machine (
     .dbg_coff(2'b00),
-    .clk(clk_sys), .phi1(phi1), .phi2(phi2), .reset_n(reset_n), .ram_size(RAM_SIZE[1:0]),
+    .clk(clk_sys), .clk_k(clk_k), .phi1(phi1), .phi2(phi2), .reset_n(reset_n), .ram_size(RAM_SIZE[1:0]),
     .mem_start(mem_start), .mem_req(mem_req), .mem_we(mem_we), .mem_addr(mem_addr),
     .mem_be(mem_be), .mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack),
     .declrom_we(1'b0), .declrom_waddr(13'd0), .declrom_wdata(8'd0),
@@ -163,7 +171,7 @@ module tb_se30_machine;
     .dbg_via(), .dbg_regs(), .dbg_exc(), .dbg_swim(), .dbg_swim_vread(), .dbg_adb(), .dbg_rtc(), .dbg_scsi());
 
   // -------------------------------------------------- the ROM's vector
-  reg [15:0] romw [0:131071];
+  reg [15:0] romw [0:262143];
   initial $readmemh("rom.hex", romw);
   wire [31:0] exp_sp = {romw[0], romw[1]};
   wire [31:0] exp_pc = {romw[2], romw[3]};
@@ -194,7 +202,7 @@ module tb_se30_machine;
   // for the probe deck on hardware (plan 3.6 item 6)
   localparam LOOP_CYCLES = 3000, NIO = 40, NRING = 16;
   integer    overlay_off = -1, first_ram_wr = -1, ram_writes = 0, ramsiz_wr = -1, via2_c0 = 0;
-  reg        seen [0:65535];           // ROM-offset longwords fetched so far
+  reg        seen [0:131071];          // ROM-offset longwords fetched so far
   integer    since_new = 0, io_n = 0, ring_i = 0, berr_first = -1;
   reg [31:0] last_fetch = 0, last_as = 0;
   reg [31:0] io_a [0:NIO-1], io_d [0:NIO-1];
@@ -202,7 +210,7 @@ module tb_se30_machine;
   reg  [2:0] io_fc_l [0:NIO-1];
   integer    io_cyc [0:NIO-1];
   reg [31:0] ring [0:NRING-1];
-  initial for (i = 0; i < 65536; i = i + 1) seen[i] = 0;
+  initial for (i = 0; i < 131072; i = i + 1) seen[i] = 0;
   // +RUNTO's watch: the sizing's entry ($408035A4), its probe ($40803610),
   // D6 and RAMSIZ as they change
   integer    runto = 0, sizing_n = 0, probe_n = 0;
@@ -249,8 +257,13 @@ module tb_se30_machine;
         log_addr[cycles] = c_addr; log_fc[cycles] = c_fc; log_rw[cycles] = c_rw;
         log_dsack[cycles] = c_dsack; log_len[cycles] = as_clocks + 1; log_data[cycles] = c_data;
       end
-      if (is_mem) begin mem_cycles = mem_cycles + 1; if (as_clocks + 1 > 4) long_cycles = long_cycles + 1; end
-      if (c_berr) begin berrs = berrs + 1; if (berr_first < 0) berr_first = cycles; end
+      // KCLK (tg68k.v item 7, the IIci timing vehicle): the bus comes out of clk_k
+      // registers, the SDRAM starts with AS* instead of a clk ahead on ECS, and a
+      // RAM or ROM cycle is five clocks; AS* stays low a clk past the cycle's end,
+      // so this sampler now sees the bus error of the ROM's own probe of
+      // $58000000 (the kernel takes it in both builds; KTRACE)
+      if (is_mem) begin mem_cycles = mem_cycles + 1; if (as_clocks + 1 > MEMLEN) long_cycles = long_cycles + 1; end
+      if (c_berr && !(KCLK && c_addr == 32'h58000000)) begin berrs = berrs + 1; if (berr_first < 0) berr_first = cycles; end
       if (is_io && !stop) begin
         io_addr = c_addr; io_fc = c_fc; io_rw = c_rw; io_cycle = cycles; stop = 1;
       end
@@ -265,7 +278,7 @@ module tb_se30_machine;
       last_as = c_addr;
       if (c_fc == 3'd6) begin
         last_fetch = c_addr;
-        if (!seen[c_addr[17:2]]) begin seen[c_addr[17:2]] = 1; since_new = 0; end
+        if (!seen[c_addr[18:2]]) begin seen[c_addr[18:2]] = 1; since_new = 0; end
         else since_new = since_new + 1;
         ring[ring_i] = c_addr; ring_i = (ring_i + 1) % NRING;
       end else since_new = since_new + 1;
@@ -310,7 +323,7 @@ module tb_se30_machine;
     check(log_addr[0] == 32'h00000000 && log_rw[0] && log_fc[0] == 3'd6, "cycle 0: the initial SP from $00000000, supervisor program space");
     check(log_addr[1] == 32'h00000004 && log_rw[1] && log_fc[1] == 3'd6, "cycle 1: the initial PC from $00000004");
     check(log_dsack[0] == 2'b00 && log_dsack[1] == 2'b00, "the vector reads are 32-bit port cycles");
-    check(log_len[0] == 4 && log_len[1] == 4, "the vector reads are four C16M clocks");
+    check(log_len[0] == MEMLEN && log_len[1] == MEMLEN, KCLK ? "the vector reads are five clocks (KCLK: the memory starts with AS*)" : "the vector reads are four C16M clocks");
     // the kernel prefetches the long at $8 before it takes the PC - one
     // 4-clock cycle a 68030 does not run (recorded in plan 3.6); the first
     // fetch at the reset PC is then cycle 3
@@ -362,6 +375,9 @@ module tb_se30_machine;
     check(machine.dbg_regs[63:32] === 32'h0, "... with D6 = 0: no start-up test has failed (plan 3.8 item 23)");
     check(chip.errors == 0, "the SDRAM model saw no datasheet violation");
 
+`ifdef EARLYMON
+    $display("EARLYMON reads %0d, differ %0d (data %0d, dsack %0d, berr %0d)", em_n, em_bad, em_bad_d, em_bad_ds, em_bad_be);
+`endif
     if (fails == 0) $display("==== PASS: %0d checks, the machine runs the ROM from reset into its RAM tests, none failed", pass);
     else $display("==== FAIL: %0d of %0d checks failed", fails, pass + fails);
     $finish;
@@ -372,5 +388,61 @@ module tb_se30_machine;
     $display("==== FAIL: timeout");
     $finish;
   end
+
+`ifdef KTRACE
+  // IIci stage 1 (SE30_PLAN.md, STAGE 1 DESIGN): every kernel input as the
+  // kernel samples it - at each phi1 edge, which is clk_k's under KCLK -
+  // and every pace release, one line each, to the file +KTRACE=<name>.
+  // Two runs' files must match line for line.
+  integer kt_f = 0, kt_p = 0;
+  reg [1023:0] kt_name;
+  initial if ($value$plusargs("KTRACE=%s", kt_name)) kt_f = $fopen(kt_name, "w");
+  always @(posedge machine.cpu.clk) if (machine.cpu.phi1 && kt_f != 0 && reset_n) begin
+    kt_p = kt_p + 1;
+    $fwrite(kt_f, "%0d go %b bv %b din %h ds %b be %b wa %b wb %b wd %h | a %h bs %b%s\n", kt_p,
+            machine.cpu.k_go, machine.cpu.k_beat_valid, machine.cpu.k_din, machine.cpu.k_dsack, machine.cpu.k_berr,
+            machine.cpu.w_ack, machine.cpu.w_berr, machine.cpu.w_data, machine.cpu.k_addr, machine.cpu.k_busstate,
+            machine.cpu.dbg_pace[35] ? " REL" : "");
+  end
+  always @(posedge machine.cpu.clk) if (machine.cpu.phi1 && kt_f != 0 && machine.cpu.dbg_pace[35])
+    $fwrite(kt_f, "   release pc %h op %h clocks %0d budget %0d\n", machine.cpu.p_pc, machine.cpu.p_op,
+            machine.cpu.dbg_pace[26:18], machine.cpu.dbg_pace[17:8]);
+`endif
+
+`ifdef EARLYMON
+  // IIci timing (SE30_PLAN.md, IIci TIMING TEST 1): would the wrapper latch
+  // the same read data, DSACK and BERR one clk earlier - at the phi1 edge
+  // that ends S4's first half (s 4 -> 5) instead of the phi2 edge at S5?
+  // Every acknowledged read (not posted, not CPU space answered locally)
+  // is compared; the first mismatches per address region are printed.
+  reg  [31:0] em_din; reg [1:0] em_ds; reg em_be; reg em_ok;
+  integer em_n = 0, em_bad = 0, em_bad_d = 0, em_bad_ds = 0, em_bad_be = 0;
+  reg [7:0] em_seen [0:255];
+  integer em_i;
+  initial for (em_i = 0; em_i < 256; em_i = em_i + 1) em_seen[em_i] = 0;
+  always @(posedge machine.cpu.clk) begin
+    if (machine.cpu.phi1 && machine.cpu.s == 3'd4) begin
+      em_din <= machine.cpu.cpu_din; em_ds <= machine.cpu.dsack_n; em_be <= machine.cpu.berr; em_ok <= 1'b1;
+    end
+    if (machine.cpu.phi2 && machine.cpu.s == 3'd5 && !machine.cpu.post && em_ok) begin
+      em_ok <= 1'b0;
+      if (machine.cpu.cpu_rw_n) begin
+        em_n = em_n + 1;
+        if (em_din !== machine.cpu.cpu_din || em_ds !== machine.cpu.dsack_n || em_be !== machine.cpu.berr) begin
+          em_bad = em_bad + 1;
+          if (em_din !== machine.cpu.cpu_din) em_bad_d = em_bad_d + 1;
+          if (em_ds !== machine.cpu.dsack_n) em_bad_ds = em_bad_ds + 1;
+          if (em_be !== machine.cpu.berr) em_bad_be = em_bad_be + 1;
+          if (em_seen[machine.cpu.cpu_addr[31:24]] < 3) begin
+            em_seen[machine.cpu.cpu_addr[31:24]] = em_seen[machine.cpu.cpu_addr[31:24]] + 1;
+            $display("EARLYMON %t addr %08x fc %0d siz %0d: early din %08x ds %b be %b / S5 din %08x ds %b be %b",
+                     $time, machine.cpu.cpu_addr, machine.cpu.cpu_fc, machine.cpu.cpu_siz,
+                     em_din, em_ds, em_be, machine.cpu.cpu_din, machine.cpu.dsack_n, machine.cpu.berr);
+          end
+        end
+      end
+    end
+  end
+`endif
 
 endmodule
