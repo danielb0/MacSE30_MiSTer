@@ -40,7 +40,8 @@
 module iici_machine #(
   parameter FPU_UCODE = "rtl/fpu/ucode/",
   parameter CDROM_EN  = 1,
-  parameter ROM_AW    = 17                   // 512 KB
+  parameter ROM_AW    = 17,                  // 512 KB
+  parameter IIXX      = 0                    // 1: the IIxx - unpaced, the MDU's FAST memory (MacIIxx.qsf)
 ) (
   input         clk,
   input         clk_k,
@@ -199,7 +200,7 @@ module iici_machine #(
   wire        vid_req, vid_frame, vid_ld, asc_irq_n;
   wire [31:0] vid_data;
 
-  iici_mdu #(.ROM_AW(ROM_AW)) mdu (
+  iici_mdu #(.ROM_AW(ROM_AW), .FAST(IIXX), .REC(IIXX ? 0 : 1), .VB(IIXX ? 1 : 20)) mdu (
     .clk(clk), .cpu_en(phi2), .reset_n(reset_n), .c16_en(c16_en),
     .cpu_addr(cpu_addr), .ecs(ecs), .cpu_as_n(cpu_as_n), .cpu_rw_n(cpu_rw_n), .cpu_fc(cpu_fc), .cpu_siz(cpu_siz),
     .cpu_dout(cpu_dout), .cpu_din(cpu_din), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n),
@@ -223,7 +224,8 @@ module iici_machine #(
     .UROM_HEX({FPU_UCODE, "ucode.urom.hex"}), .NROM_HEX({FPU_UCODE, "ucode.nrom.hex"}),
     .ENTRY_HEX({FPU_UCODE, "ucode.entry.hex"}), .KROM_HEX({FPU_UCODE, "ucode.krom.hex"}),
     .NSEL_HEX({FPU_UCODE, "ucode.nsel.hex"}),
-    .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}), .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"})
+    .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}), .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"}),
+    .FAST(IIXX)                               // the IIxx: no 68882 clock padding
   ) fpu (
     .clk(clk), .ce(phi2), .reset(!(reset_n && reset_out_n)),
     .cs(fpu_sel), .rw(cpu_rw_n), .a(cpu_addr[4:0]), .din(cpu_dout), .dout(fpu_rdata),
@@ -321,7 +323,7 @@ module iici_machine #(
   wire  [3:0] swim_ph, swim_ph_oe;
   wire        enbl1_n, enbl2_n, fdhd_sense, swim_wrdata, swim_wrreq_n;
   wire  [3:0] swim_ph_pin = (swim_ph_oe & swim_ph) | ~swim_ph_oe;
-  se30_swim swim (
+  se30_swim #(.RD_CLR(IIXX ? 1 : 14), .WR_LOCK(IIXX ? 0 : 9)) swim (
     .clk(clk), .c16_en(c16_en), .reset_n(via_reset_n),
     .sel(swim_sel), .strobe(dev_strobe), .rs(dev_addr[12:9]), .wdata(dev_wdata), .rdata(swim_rdata),
     .ph_out(swim_ph), .ph_oe(swim_ph_oe), .ph_in(swim_ph_pin),
