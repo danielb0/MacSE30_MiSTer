@@ -192,6 +192,8 @@ localparam CONF_STR = {
 	"-;",
 	"R[0],Reset & Apply Memory;",
 	"R[3],Wipe PRAM (erases settings!);",
+	"-;",
+	"R[17],Interrupt (NMI / MacsBug);",
 	"v,0;",
 	"V,v",`BUILD_DATE
 };
@@ -907,7 +909,7 @@ se30_machine #(.EXT_DRIVE(EXT_DRIVE), .CDROM_EN(CDROM_EN), .KCLK(KCLK), .IICX(II
 	.vr_req(vr_req), .vr_we(vr_we), .vr_addr(vr_addr), .vr_be(vr_be), .vr_wdata(vr_wdata), .vr_rdata(vr_rdata), .vr_ack(vr_ack),
 	.vidout(vidout), .rgb(rgb), .dbg_card(dbg_card), .hsync_n(hsync_n), .vsync_n(vsync_n), .hblank(hblank), .vblank(vblank),
 	.dbg_tr_addr(dbg_tr_addr), .dbg_tr_data(dbg_tr_data), .dbg_tr_wptr(dbg_tr_wptr),
-	.nmi_n(1'b1),
+	.nmi_n(!status[17]),
 	.pace_en(1'b1),
 	.dbg_addr(dbg_addr), .dbg_fc(dbg_fc), .dbg_as_n(dbg_as_n), .dbg_rw_n(dbg_rw_n),
 	.dbg_dsack_n(dbg_dsack_n), .dbg_berr(dbg_berr), .dbg_halted(dbg_halted), .reset_out_n(reset_out_n),

@@ -142,6 +142,7 @@ module tb_se30_machine;
   wire  [2:0] cpu_fc;
   wire  [1:0] dsack_n;
   wire        cpu_as_n, cpu_rw_n, berr, halted, reset_out_n;
+  reg         nmi_tb_n = 1'b1;         // phase 3: the interrupt button
 
   se30_machine #(.DECLROM_HEX("declrom.hex"), .FPU_UCODE("../../rtl/fpu/ucode/"), .KCLK(KCLK), .IICX(IICX), .ROM_AW(ROM_AW)) machine (
     .moof_cells(18'd0), .moof_period(23'd0),
@@ -154,7 +155,7 @@ module tb_se30_machine;
     .cardrom_we(1'b0), .cardrom_waddr(12'd0), .cardrom_wdata(8'd0), .clk_pix(clk_sys),
     .vr_req(vr_req), .vr_we(vr_we), .vr_addr(vr_addr), .vr_be(vr_be), .vr_wdata(vr_wdata), .vr_rdata(vr_rdata), .vr_ack(vr_ack),
     .vidout(vidout), .hsync_n(hsync_n), .vsync_n(vsync_n), .hblank(hblank), .vblank(vblank),
-    .nmi_n(1'b1),
+    .nmi_n(nmi_tb_n),
     .pace_en(1'b1),
     .dbg_addr(cpu_addr), .dbg_fc(cpu_fc), .dbg_as_n(cpu_as_n), .dbg_rw_n(cpu_rw_n),
     .dbg_dsack_n(dsack_n), .dbg_berr(berr), .dbg_halted(halted), .reset_out_n(reset_out_n),
@@ -192,6 +193,7 @@ module tb_se30_machine;
   reg as_q = 1;
   reg [31:0] c_addr, c_data; reg [2:0] c_fc; reg c_rw; reg [1:0] c_dsack; reg c_berr;
   reg stop = 0;
+  integer iack7 = 0, vec7c = 0, post7 = 0;        // phase 3: level-7 acknowledges, frames stacked for vector 31
   reg [31:0] io_addr; reg [2:0] io_fc; reg io_rw; integer io_cycle;
   integer i;
 
@@ -278,6 +280,9 @@ module tb_se30_machine;
       if (is_io && !c_rw && (c_addr[23:0] == 24'hF02600 || c_addr[23:0] == 24'hF03E00) && (c_data[31:24] & 8'hC0) == 8'hC0)
         via2_c0 = via2_c0 + 1;
       last_as = c_addr;
+      if (c_fc == 3'd7 && c_addr[19:16] == 4'hF && c_addr[3:1] == 3'd7) iack7 = iack7 + 1;
+      if (iack7 != 0 && post7 < 4 && c_fc == 3'd5 && !c_rw && c_data[15:0] == 16'h007C) vec7c = vec7c + 1;
+      if (iack7 != 0 && post7 < 4) post7 = post7 + 1;
       if (c_fc == 3'd6) begin
         last_fetch = c_addr;
         if (!seen[c_addr[18:2]]) begin seen[c_addr[18:2]] = 1; since_new = 0; end
@@ -376,6 +381,18 @@ module tb_se30_machine;
     check(!halted && since_new >= LOOP_CYCLES, "the run ends in a long loop (the RAM tests'), not a halt or the cycle limit");
     check(machine.dbg_regs[63:32] === 32'h0, "... with D6 = 0: no start-up test has failed (plan 3.8 item 23)");
     check(chip.errors == 0, "the SDRAM model saw no datasheet violation");
+
+    // ---- phase 3: the programmer's interrupt button, one long press (+NMIPLANT: no latch)
+    $display("---- the interrupt button: held for 40,000 clocks, then released");
+    if ($test$plusargs("NMIPLANT")) force machine.nmi_req = !nmi_tb_n;
+    check(iack7 == 0, "no level-7 acknowledge before the press");
+    nmi_tb_n = 1'b0;
+    repeat (40000) @(posedge clk_sys);
+    nmi_tb_n = 1'b1;
+    repeat (20000) @(posedge clk_sys);
+    $display("      %0d level-7 acknowledges, %0d frames stacked with vector offset $07C", iack7, vec7c);
+    check(iack7 == 1, "one press, one level-7 interrupt (UM 8.1.9: level 7 is taken on its transition)");
+    check(vec7c >= 1, "... through the level-7 autovector: a frame with vector offset $07C (vector 31)");
 
 `ifdef EARLYMON
     $display("EARLYMON reads %0d, differ %0d (data %0d, dsack %0d, berr %0d)", em_n, em_bad, em_bad_d, em_bad_ds, em_bad_be);

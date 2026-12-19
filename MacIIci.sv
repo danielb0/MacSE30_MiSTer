@@ -99,6 +99,8 @@ localparam CONF_STR = {
 	"-;",
 	"R[0],Reset & Apply Memory, Monitor, Cache;",
 	"R[3],Wipe PRAM (erases settings!);",
+	"-;",
+	"R[17],Interrupt (NMI / MacsBug);",
 	"v,0;",
 	"V,v",`BUILD_DATE
 };
@@ -477,7 +479,7 @@ iici_machine #(.IIXX(IIXX)) machine
 	.v_req(v_req), .v_addr(v_addr), .v_rdata(v_rdata), .v_ack(v_ack),
 	.ce_pix(ce_pix), .vid_r(vid_r), .vid_g(vid_g), .vid_b(vid_b),
 	.hsync_n(hsync_n), .vsync_n(vsync_n), .hblank(hblank), .vblank(vblank), .poweroff_req(poweroff_req), .power_off(pwr_off),
-	.nmi_n(1'b1), .pace_en(!IIXX),
+	.nmi_n(!status[17]), .pace_en(!IIXX),
 	.ps2_key(ps2_key), .ps2_mouse(ps2_mouse_s), .timestamp(TIMESTAMP),
 	.pram_h_we(pram_h_we), .pram_h_addr(pram_h_addr), .pram_h_wdata(pram_h_wdata), .pram_h_raddr(pram_h_raddr),
 	.pram_h_rdata(pram_h_rdata), .pram_wr(pram_wr),

@@ -30,6 +30,8 @@ See [Lineage and thanks](#lineage-and-thanks) for the people whose work this bui
 - **CD-ROM drive** on SCSI ID 3 (data discs)
 - **ADB keyboard and mouse**
 - **PRAM:** saved to an image file, loaded at core start, and wipeable from the OSD
+- **The programmer's switch:** the OSD's *Interrupt (NMI / MacsBug)* is the interrupt button; with
+  MacsBug installed it enters MacsBug at any time
 
 ### Not included
 
@@ -37,7 +39,6 @@ See [Lineage and thanks](#lineage-and-thanks) for the people whose work this bui
 - CD audio
 - External floppy drive
 - Expansion cards (the SE/30's PDS slot; the IIcx's slots beyond the video card)
-- The programmer's switch (NMI)
 
 ## Usage
 

@@ -136,7 +136,7 @@ module se30_machine #(
   output        vblank,
 
   // the programmer's switch
-  input         nmi_n,
+  input         nmi_n,                 // the interrupt button, low while pressed
   input         pace_en,               // the kernel held to the 68030's instruction times (plan 1.17.5)
 
   // the keyboard, the mouse and the time, from hps_io
@@ -274,6 +274,16 @@ module se30_machine #(
 
   assign dbg_addr = cpu_addr;  assign dbg_fc = cpu_fc;  assign dbg_as_n = cpu_as_n;
   assign dbg_rw_n = cpu_rw_n;  assign dbg_dsack_n = dsack_n;  assign dbg_berr = berr;
+
+  // The programmer's switch: the 68030 takes level 7 on its transition (UM 8.1.9), the kernel
+  // on the level, so a press is held from its edge to the level-7 acknowledge: one interrupt.
+  reg         nmi_sw_q = 1'b1, nmi_req = 1'b0;
+  wire        nmi_iack = !cpu_as_n && cpu_fc == 3'd7 && cpu_addr[19:16] == 4'hF && cpu_addr[3:1] == 3'd7;
+  always @(posedge clk) begin
+    nmi_sw_q <= nmi_n;
+    if (!reset_n || nmi_iack) nmi_req <= 1'b0;
+    else if (nmi_sw_q && !nmi_n) nmi_req <= 1'b1;
+  end
   assign dbg_halted = halted;
 
   // ------------------------------------------------------------- GLUE
@@ -326,7 +336,7 @@ module se30_machine #(
     .fpu_sel(fpu_sel), .fpu_dsack_n(fpu_dsack_n), .fpu_rdata(fpu_rdata),
     .slot_sel(slot_sel), .slot_dsack0_n(vid_sel ? vid_dsack0_n : 1'b1), .slot_rdata(vid_dout),
     .nb_dsack_n(nb_dsack_n), .nb_rdata(nb_rdata), .nb_berr(nb_berr), .slot_be(slot_be),
-    .via1_irq_n(via1_irq_n), .via2_irq_n(via2_irq_n), .scc_irq_n(scc_irq_n), .nmi_n(nmi_n),
+    .via1_irq_n(via1_irq_n), .via2_irq_n(via2_irq_n), .scc_irq_n(scc_irq_n), .nmi_n(!nmi_req),
     .slot_irq_n(IICX ? {5'b11111, card_irq_n} : {irq6_n, 5'b11111}), .slot_irq_or_n(slot_irq_or_n),
     .overlay(overlay), .ramsiz(ramsiz), .hsync_n(hsync_n), .dbg_hs_wait(scsi_hs_wait));
 

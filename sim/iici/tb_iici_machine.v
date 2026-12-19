@@ -186,6 +186,8 @@ module tb_iici_machine;
   wire  [2:0] cpu_fc;
   wire  [1:0] dsack_n;
   wire        cpu_as_n, cpu_rw_n, berr, halted, reset_out_n, overlay;
+  reg         nmi_tb_n = 1'b1;         // the interrupt button, at the end
+  integer     iack7 = 0, vec7c = 0, post7 = 0;    // level-7 acknowledges, frames stacked for vector 31
   wire [63:0] regs;
   wire [15:0] late;
 
@@ -195,7 +197,7 @@ module tb_iici_machine;
     .mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack), .mem_soon(SDRAM ? s_msoon : 1'b0), .mem_refresh(mem_refresh),
     .v_req(v_req), .v_addr(v_addr), .v_rdata(v_rdata), .v_ack(v_ack),
     .ce_pix(ce_pix), .vid_r(), .vid_g(), .vid_b(), .hsync_n(hsync_n), .vsync_n(vsync_n), .hblank(), .vblank(), .poweroff_req(), .power_off(1'b0),
-    .nmi_n(1'b1), .pace_en(!IIXX),
+    .nmi_n(nmi_tb_n), .pace_en(!IIXX),
     .ps2_key(11'd0), .ps2_mouse(25'd0), .timestamp(33'd0),
     .pram_h_we(1'b0), .pram_h_addr(8'd0), .pram_h_wdata(8'd0), .pram_h_raddr(8'd0), .pram_h_rdata(), .pram_wr(),
     .adb_pm_we(1'b0), .adb_pm_waddr(9'd0), .adb_pm_wdata(12'd0),
@@ -285,6 +287,9 @@ module tb_iici_machine;
         be_n = be_n + 1; berrs = berrs + 1;
       end
       if (overlay_off < 0 && !overlay) overlay_off = cycles;
+      if (c_fc == 3'd7 && c_addr[19:16] == 4'hF && c_addr[3:1] == 3'd7) iack7 = iack7 + 1;
+      if (iack7 != 0 && post7 < 4 && c_fc == 3'd5 && !c_rw && c_data[15:0] == 16'h007C) vec7c = vec7c + 1;
+      if (iack7 != 0 && post7 < 4) post7 = post7 + 1;
       if (c_fc != 3'd7 && c_addr[31:24] == 8'h50) begin
         if (io_n < NIO) begin io_a[io_n] = c_addr; io_d[io_n] = c_data; io_rw_l[io_n] = c_rw; io_cyc[io_n] = cycles; end
         io_n = io_n + 1;
@@ -377,6 +382,18 @@ module tb_iici_machine;
     check(ram_wr > 1000, "the ROM wrote RAM: the RAM tests began");
     check(be_n == 1, "the only bus error is the ROM's probe of $58000000 ($50F21C00 is acknowledged: the MDU's Figure 8)");
     check(regs[63:32] === 32'h0, "D6 = 0: no start-up test has failed");
+
+    // the programmer's interrupt button, one long press (+NMIPLANT: no latch)
+    $display("---- the interrupt button: held for 40,000 clocks, then released");
+    if ($test$plusargs("NMIPLANT")) force machine.nmi_req = !nmi_tb_n;
+    check(iack7 == 0, "no level-7 acknowledge before the press");
+    nmi_tb_n = 1'b0;
+    repeat (40000) @(posedge clk_sys);
+    nmi_tb_n = 1'b1;
+    repeat (20000) @(posedge clk_sys);
+    $display("      %0d level-7 acknowledges, %0d frames stacked with vector offset $07C", iack7, vec7c);
+    check(iack7 == 1, "one press, one level-7 interrupt (UM 8.1.9: level 7 is taken on its transition)");
+    check(vec7c >= 1, "... through the level-7 autovector: a frame with vector offset $07C (vector 31)");
 
     if (fails == 0) $display("==== PASS: %0d checks", pass);
     else $display("==== FAIL: %0d of %0d checks failed", fails, pass + fails);

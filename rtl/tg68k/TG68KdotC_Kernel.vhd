@@ -5226,6 +5226,7 @@ PROCESS (clk, IPL, setstate, addrvalue, state, exec_write_back, set_direct_data,
 			END IF;
 		END IF;
 		v_irq_pending := '0';
+		-- Level 7 on the level, not the 68030's transition (UM 8.1.9): a machine must lower it at the acknowledge
 		IF FlagsSR(2 downto 0)<IPL_nr OR IPL_nr="111" THEN
 			v_irq_pending := '1';
 		END IF;

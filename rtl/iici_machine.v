@@ -83,7 +83,7 @@ module iici_machine #(
   output        poweroff_req,          // data B's v2PowerOff
   input         power_off,             // the supply is off (the top's): the RBV runs on, below
 
-  input         nmi_n,
+  input         nmi_n,                 // the interrupt button, low while pressed
   input         pace_en,
 
   input  [10:0] ps2_key,
@@ -188,6 +188,16 @@ module iici_machine #(
   assign dbg_halted = halted;
   assign dbg_din = cpu_din;  assign dbg_dout = cpu_dout;  assign dbg_siz = cpu_siz;
 
+  // The programmer's switch: the 68030 takes level 7 on its transition (UM 8.1.9), the kernel
+  // on the level, so a press is held from its edge to the level-7 acknowledge: one interrupt.
+  reg         nmi_sw_q = 1'b1, nmi_req = 1'b0;
+  wire        nmi_iack = !cpu_as_n && cpu_fc == 3'd7 && cpu_addr[19:16] == 4'hF && cpu_addr[3:1] == 3'd7;
+  always @(posedge clk) begin
+    nmi_sw_q <= nmi_n;
+    if (!reset_n || nmi_iack) nmi_req <= 1'b0;
+    else if (nmi_sw_q && !nmi_n) nmi_req <= 1'b1;
+  end
+
   // ------------------------------------------------------------ the MDU
   wire        c16_en, e_clk, c3m_en, dev_strobe, dev_rw, scsi_drq, scsi_irq;
   wire        via1_sel, scc_sel, scsi_sel, scsi_dack, asc_sel, swim_sel, vdac_sel, rbv_sel, slot_sel;
@@ -218,7 +228,7 @@ module iici_machine #(
     .scsi_drq(scsi_drq), .e_clk(e_clk), .c3m_en(c3m_en),
     .fpu_sel(fpu_sel), .fpu_dsack_n(fpu_dsack_n), .fpu_rdata(fpu_rdata),
     .slot_sel(slot_sel), .nb_dsack_n(nb_dsack_n), .nb_rdata(nb_rdata), .nb_berr(nb_berr), .slot_be(slot_be),
-    .via1_irq_n(via1_irq_n), .rbv_irq_n(rbv_irq_n), .scc_irq_n(scc_irq_n), .nmi_n(nmi_n),
+    .via1_irq_n(via1_irq_n), .rbv_irq_n(rbv_irq_n), .scc_irq_n(scc_irq_n), .nmi_n(!nmi_req),
     .overlay(dbg_overlay), .dbg_late(dbg_late), .dbg_mem(dbg_mem));
 
   // ------------------------------------------------------------ the FPU
