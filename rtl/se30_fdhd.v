@@ -165,6 +165,7 @@ module se30_fdhd #(
   localparam [18:0] L_GCR   = 19'd320000;
   localparam [18:0] L_MFM   = 19'd156672;
   localparam [17:0] IDX     = 18'd2000;      // the index's width in cells (2 ms in HD)
+  wire trk_ok  = trk_valid && trk_cyl == track;   // (declared before its first use: ModelSim requires it)
   reg [17:0] cells;                    // a revolution
   always @* begin
     if (mfm) cells = hd ? 18'd200000 : 18'd100000;   // 300 / 600 rpm
@@ -197,7 +198,6 @@ module se30_fdhd #(
   reg   [3:0] pulse;                   // FCLK left of RD's low pulse
   wire        index = pos < IDX;
 
-  wire trk_ok  = trk_valid && trk_cyl == track;
   wire moof_blank = moof_period != 0 && moof_cells == 0;
   reg  [15:0] noise;
   wire read_bit = moof_blank ? (noise[0] && noise[1]) : trk_bit;
