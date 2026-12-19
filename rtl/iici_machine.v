@@ -109,6 +109,8 @@ module iici_machine #(
   output [17:0] trk_addr,
   output        trk_side,
   input         trk_bit,
+  input  [17:0] moof_cells,            // a MOOF image's track: its cells, and the time of one (se30_fdhd)
+  input  [22:0] moof_period,
   input         disk_wprot,
   input         disk_hd,
   output        trk_we,
@@ -336,6 +338,7 @@ module iici_machine #(
     .enbl_n(enbl1_n), .ph(swim_ph_pin), .sel(via1_pa_pin[5]),
     .sense(fdhd_sense), .disk_in(disk_in), .eject(disk_eject),
     .cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid), .trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
+    .moof_cells(moof_cells), .moof_period(moof_period),
     .hd(disk_hd), .wprot(disk_wprot), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
     .trk_we(trk_we), .trk_wbit(trk_wbit), .trk_cells(trk_cells),
     .arc_done(arc_done), .arc_side(arc_side), .arc_start(arc_start), .arc_end(arc_end), .arc_whole(arc_whole),

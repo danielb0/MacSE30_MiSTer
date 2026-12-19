@@ -200,7 +200,7 @@ module tb_iici_machine;
     .pram_h_we(1'b0), .pram_h_addr(8'd0), .pram_h_wdata(8'd0), .pram_h_raddr(8'd0), .pram_h_rdata(), .pram_wr(),
     .adb_pm_we(1'b0), .adb_pm_waddr(9'd0), .adb_pm_wdata(12'd0),
     .disk_in(1'b0), .disk_eject(), .disk_cyl(), .trk_cyl(7'h7F), .trk_valid(1'b0),
-    .trk_addr(), .trk_side(), .trk_bit(1'b0),
+    .trk_addr(), .trk_side(), .trk_bit(1'b0), .moof_cells(18'd0), .moof_period(23'd0),
     .disk_wprot(1'b1), .disk_hd(1'b0), .trk_we(), .trk_wbit(), .trk_cells(), .arc_done(), .arc_side(), .arc_start(), .arc_end(), .arc_whole(),
     .scsi_img_mounted(3'b000), .scsi_img_blocks(32'd0), .scsi_io_lba(), .scsi_io_rd(), .scsi_io_wr(), .scsi_io_blk_cnt(),
     .scsi_io_ack(3'b000), .scsi_sd_buff_addr(13'd0), .scsi_sd_buff_dout(16'd0), .scsi_sd_buff_din(), .scsi_sd_buff_wr(1'b0),
