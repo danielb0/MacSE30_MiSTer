@@ -217,7 +217,7 @@ module tg68k #(
 
   TG68KdotC_Kernel #(
     .SR_Read(2), .VBR_Stackframe(2), .extAddr_Mode(2), .MUL_Mode(2), .DIV_Mode(2),
-    .BitField(2), .BarrelShifter(2), .MUL_Hardware(1), .DATA_WIDTH(32)
+    .BitField(2), .BarrelShifter(2), .MUL_Hardware(1), .ADDR_SUM3(KCLK), .DATA_WIDTH(32)
   ) kernel (
     .clk(k_clk), .nReset(reset_n), .clkena_in(k_clkena_in), .beat_valid(k_beat_valid),
     .data_in(k_din), .dsack(k_dsack), .IPL(k_ipl), .IPL_autovector(1'b1), .berr(k_berr), .CPU(2'b10),

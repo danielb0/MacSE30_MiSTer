@@ -225,6 +225,7 @@ module iici_machine #(
     .ENTRY_HEX({FPU_UCODE, "ucode.entry.hex"}), .KROM_HEX({FPU_UCODE, "ucode.krom.hex"}),
     .NSEL_HEX({FPU_UCODE, "ucode.nsel.hex"}),
     .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}), .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"}),
+    .SHORTP(1),                               // the APU's short paths (se30_fpu_apu.v; 25 MHz)
     .FAST(IIXX)                               // the IIxx: no 68882 clock padding
   ) fpu (
     .clk(clk), .ce(phi2), .reset(!(reset_n && reset_out_n)),

@@ -121,6 +121,7 @@ entity TG68KdotC_Kernel is
 		
 		BarrelShifter : integer := 1;		--0=>no,			1=>yes,				2=>switchable with CPU(1)  
 		MUL_Hardware : integer := 1;	--0=>no,			1=>yes,  
+		ADDR_SUM3 : integer := 0;		-- 1: the bus and PMMU address as one three-input sum (the IIci's KCLK build only)
 		DATA_WIDTH : integer := 16		--16=>the 68000-shaped bus (two bytes a beat); 32=>the 68030's,
 											--   dynamic bus sizing by DSACK (SE30_PLAN.md 1.15)
 		);
@@ -5036,10 +5037,16 @@ PROCESS (brief, OP1out, OP1outbrief, cpu)
         -- (IIci timing, 2026-11-17) one three-input sum, not memaddr_delta's adder then a second: Cyclone V
         -- builds a + b + c as a single ternary carry chain, so no wire between two adders can be stretched
         -- (build cache8: 8.2 ns between them, -5.5 ns on the PMMU's same-clock check into the wrapper's take).
-        -- The same value: (rega + regb) + reg mod 2^32 = reg + rega + regb.
-        addr <= memaddr_reg + memaddr_delta_rega + memaddr_delta_regb;
-        -- route logical address through PMMU for translation
-        pmmu_addr_log_int <= memaddr_reg + memaddr_delta_rega + memaddr_delta_regb;
+        -- The same value: (rega + regb) + reg mod 2^32 = reg + rega + regb.  ADDR_SUM3 only: on the SE/30's
+        -- and IIcx's clk_sys the sum jammed the IIcx's router (2026-12-19), so they keep the two adders.
+        IF ADDR_SUM3 = 1 THEN
+          addr <= memaddr_reg + memaddr_delta_rega + memaddr_delta_regb;
+          -- route logical address through PMMU for translation
+          pmmu_addr_log_int <= memaddr_reg + memaddr_delta_rega + memaddr_delta_regb;
+        ELSE
+          addr <= memaddr_reg+memaddr_delta;
+          pmmu_addr_log_int <= memaddr_reg + memaddr_delta;
+        END IF;
 
 		IF use_base='0' THEN
 			memaddr_reg <= (others=>'0');

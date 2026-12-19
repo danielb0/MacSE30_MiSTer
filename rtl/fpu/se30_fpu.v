@@ -158,6 +158,7 @@ module se30_fpu #(
   parameter NSEL_HEX  = "ucode.nsel.hex",
   parameter CVT_HEX   = "ucode.cvt.hex",    // the CU's conversion times (7e-3, plan 8.9.7)
   parameter CVSEL_HEX = "ucode.cvsel.hex",  // ... which of them an entry uses
+  parameter SHORTP    = 0,                  // 1: the APU's short paths (se30_fpu_apu.v; the IIci and IIxx)
   parameter FAST      = 0,                  // 1: the IIxx - no 68882 times: the APU's waits and pad, the CU's moves, conversions and holds
   parameter TADJ_HEX  = "ucode.tadj.hex"    // the APU's clocks' adjustment (8.9.7)
 ) (
@@ -254,7 +255,7 @@ module se30_fpu #(
     .word(u_word), .tag(u_tag), .snan(u_snan), .den(u_den), .neg(u_neg));
 
   se30_fpu_apu #(.UROM_HEX(UROM_HEX), .NROM_HEX(NROM_HEX), .ENTRY_HEX(ENTRY_HEX),
-                 .KROM_HEX(KROM_HEX), .NSEL_HEX(NSEL_HEX), .TADJ_HEX(TADJ_HEX), .FAST(FAST)) apu (
+                 .KROM_HEX(KROM_HEX), .NSEL_HEX(NSEL_HEX), .TADJ_HEX(TADJ_HEX), .FAST(FAST), .SHORTP(SHORTP)) apu (
     .clk(clk), .reset(reset), .ce(ce),
     .start(apu_start), .abort(apu_abort), .entry_idx(apu_idx), .cmd(acmd),
     .cu_word(zero_src ? 86'd0 : u_word), .cu_tag(zero_src ? TZERO : u_tag),

@@ -38,6 +38,11 @@
 //   a register the fitter moves through its enable does not (the IIci test
 //   compile 6: lzc, and a copy of the enable merged with a register outside
 //   this module, outside the constraint).
+//   SHORTP = 1 (the IIci and IIxx: iici_machine.v) builds the short paths;
+//   0 (the SE/30 and IIcx at 31.3 MHz, 64 ns a word) keeps the datapath in a
+//   line, as released - the short paths and dont_retime jammed the IIcx's
+//   router (2026-12-19).  dont_retime follows the macro SE30_APU_DONT_RETIME
+//   (MacIIci.qsf, MacIIxx.qsf): an attribute cannot follow a parameter.
 //
 // THE SEQUENCER (8.8.12, fields.SEQ and WAITMODE)
 //   NEXT, JUMP, CALL and RET (a four-deep µPC stack), BRT/BRF on a
@@ -86,7 +91,9 @@
 `timescale 1ns/1ps
 `include "fpu_ucode.vh"
 
+`ifdef SE30_APU_DONT_RETIME
 (* dont_retime *)
+`endif
 module se30_fpu_apu #(
   parameter UROM_HEX  = "ucode.urom.hex",
   parameter NROM_HEX  = "ucode.nrom.hex",
@@ -94,7 +101,8 @@ module se30_fpu_apu #(
   parameter KROM_HEX  = "ucode.krom.hex",
   parameter NSEL_HEX  = "ucode.nsel.hex",
   parameter TADJ_HEX  = "ucode.tadj.hex",   // the 68882's clocks against the 68881's phases (8.9.7)
-  parameter FAST      = 0                   // 1: the IIxx - no WAIT holds and no END pad: each word at once
+  parameter FAST      = 0,                  // 1: the IIxx - no WAIT holds and no END pad: each word at once
+  parameter SHORTP    = 0                   // 1: THE SHORT PATHS (above; the IIci's 25 MHz)
 ) (
   input             clk,
   input             reset,
@@ -493,8 +501,8 @@ module se30_fpu_apu #(
                                (booth_mag == 3'd2) ? {md[65:0], 1'b0} :
                                (booth_mag == 3'd3) ? md3 :
                                (booth_mag == 3'd4) ? {md[64:0], 2'b00} : 67'd0};
-      `NANO_BSRC_RINC,
-      `NANO_BSRC_RMASK: b_w = 86'd0;                // the round logic's: into b_m after the shifter (THE SHORT PATHS)
+      `NANO_BSRC_RINC:  b_w = SHORTP ? 86'd0 : {19'd0, rinc};    // SHORTP: the round logic's go into b_m after the shifter
+      `NANO_BSRC_RMASK: b_w = SHORTP ? 86'd0 : {19'd0, rmask};   //   (THE SHORT PATHS)
       `NANO_BSRC_SQT:   b_w = {19'd0, {q[65:0], 1'b0} | ((sqt_f ? 67'd3 : 67'd1) << lc)};
       `NANO_BSRC_Q:     b_w = {19'd0, q};
       `NANO_BSRC_SC:    b_w = {1'b0, 11'd0, sc, 60'd0, sc};
@@ -541,8 +549,8 @@ module se30_fpu_apu #(
       default: ;
     endcase
     // the round logic's increment and mask, never shifted (THE SHORT PATHS)
-    if (n_bsrc == `NANO_BSRC_RINC)  b_m = rinc;
-    if (n_bsrc == `NANO_BSRC_RMASK) b_m = rmask;
+    if (SHORTP && n_bsrc == `NANO_BSRC_RINC)  b_m = rinc;
+    if (SHORTP && n_bsrc == `NANO_BSRC_RMASK) b_m = rmask;
   end
   wire        b_s = b_w[85];
   wire [17:0] b_e = b_w[84:67];
@@ -613,6 +621,20 @@ module se30_fpu_apu #(
       default:     lzc8 = 3'd0;
     endcase
   endfunction
+  function [6:0] lzc67l;           // leading zeros; 67 for zero (SHORTP 0: a priority chain)
+    input [66:0] v;
+    integer i;
+    reg found;
+    begin
+      lzc67l = 7'd67;
+      found = 1'b0;
+      for (i = 66; i >= 0; i = i - 1)
+        if (!found && v[i]) begin
+          lzc67l = 7'd66 - i[6:0];
+          found = 1'b1;
+        end
+    end
+  endfunction
   function [6:0] lzc67;            // leading zeros; 67 for zero.  A tree: each byte's
     input [66:0] v;                // count, then the first nonzero byte's (THE SHORT PATHS)
     reg [71:0] x;                  // v and five ones: the last byte is never zero, and counts 3 for v = 0
@@ -662,7 +684,8 @@ module se30_fpu_apu #(
         `NANO_OSH_R1:  begin r2 = ru[67:1]; dropped = r[0]; end
         `NANO_OSH_R3Q: begin r2 = rs[69:3]; qx_n = q[2]; q_n = {rs[2:0], q[66:3]}; end
         `NANO_OSH_QBIT: if (lc < 8'd67) q_n = q | ({66'd0, ~n_n} << lc);
-        `NANO_OSH_NORM: begin norm = (nrm_src == 67'd0) ? 7'd0 : nrm_lz; r2 = nrm_src << norm; end
+        `NANO_OSH_NORM: if (SHORTP) begin norm = (nrm_src == 67'd0) ? 7'd0 : nrm_lz; r2 = nrm_src << norm; end
+                        else begin norm = (r == 67'd0) ? 7'd0 : lzc67l(r); r2 = r << norm; end
         default: ;
       endcase
     case (n_sgn)
