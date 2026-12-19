@@ -7,5 +7,5 @@ cd "$(dirname "$0")"
 IVERILOG=${IVERILOG:-/c/iverilog/bin}
 mkdir -p out
 "$IVERILOG/iverilog.exe" -g2005-sv -o out/tb_se30_flp_loader.vvp tb_se30_flp_loader.v ../../rtl/se30_flp_loader.v || exit 1
-"$IVERILOG/vvp.exe" -n out/tb_se30_flp_loader.vvp | tee run.log
+"$IVERILOG/vvp.exe" -n out/tb_se30_flp_loader.vvp ${ARGS:-} | tee run.log
 grep -q '^==== PASS' run.log

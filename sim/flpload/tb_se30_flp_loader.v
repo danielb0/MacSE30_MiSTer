@@ -41,6 +41,13 @@
 //        reset loads it (the escape when the Mac cannot eject); a mount
 //        into an empty drive loads at once.  `+SWAPONLY` runs this item
 //        alone (a minute or two).
+//    10. MOOF (Applesauce) images and the held mount: a MOOF's geometry
+//        (moof_bytes, moof_period, sides, HD) comes with its own load and
+//        no sooner - a MOOF, a sector image or another MOOF mounted over
+//        the disk in is held, and the old disk keeps its geometry until
+//        the eject; the write-protect bit; a bad INFO chunk is not a disk;
+//        a file over 4 MiB (the SDRAM window) is refused unread.
+//        `+MOOFONLY` runs this item alone.
 //     8. a real image, if present (Daniel's C:\temp\Mac\SE30\Disk605.dsk):
 //        resident byte for byte - a smoke test only, nothing fitted to it
 //
@@ -79,6 +86,7 @@ module tb_se30_flp_loader;
   reg         eject = 0;
   reg         mac_reset_n = 1;                 // the machine's reset (the escape for a held swap)
   wire        disk_in, img_ds, img_800k, img_tags, img_mfm, img_hd, readonly, loading;
+  wire [22:0] moof_bytes, moof_period;
   wire [15:0] dbg;
 
   se30_flp_loader #(.BASE(BASE)) dut (
@@ -89,7 +97,7 @@ module tb_se30_flp_loader;
     .mem_req(mem_req), .mem_addr(mem_addr), .mem_wdata(mem_wdata), .mem_ack(mem_ack),
     .eject(eject), .mac_reset_n(mac_reset_n),
     .disk_in(disk_in), .img_ds(img_ds), .img_800k(img_800k), .img_tags(img_tags),
-    .img_mfm(img_mfm), .img_hd(img_hd),
+    .img_mfm(img_mfm), .img_hd(img_hd), .moof_bytes(moof_bytes), .moof_period(moof_period),
     .readonly(readonly), .loading(loading), .dbg(dbg));
 
   integer cyc = 0;
@@ -202,6 +210,8 @@ module tb_se30_flp_loader;
   // ------------------------------------------------------------ mounting
   task mount(input integer size, input ro);
     begin
+      last_lba = -1;                                      // a new file: its sector 0 is no reread (item 10's
+                                                          // refused MOOF reads only sector 0, the next mount reads it again)
       @(posedge clk); #1 img_size = size; img_readonly = ro; img_mounted = 1;
       @(posedge clk); #1 img_mounted = 0; img_readonly = !ro; img_size = 64'hDEAD;   // valid only at the pulse
     end
@@ -320,9 +330,97 @@ module tb_se30_flp_loader;
     end
   endtask
 
+  // ---- 10. MOOF images and the held mount
+  // a MOOF file of n bytes: the header, INFO (version 1, disk type t: 1 SS GCR, 2 DS GCR, 3 HD MFM;
+  // write-protected wp; optimal bit timing 0 = the type's own), TMAP at 80, TRKS at 248; the rest
+  // the clear_file pattern xor k, so two files differ
+  task put_moof(input integer n, input [7:0] t, input [7:0] wp, input [7:0] k, input good);
+    begin
+      clear_file(n);
+      for (i = 0; i < n; i = i + 1) file[i] = file[i] ^ k;
+      file[0] = "M"; file[1] = "O"; file[2] = "O"; file[3] = "F"; file[4] = 8'hFF; file[5] = 8'h0A; file[6] = 8'h0D; file[7] = 8'h0A;
+      file[12] = "I"; file[13] = "N"; file[14] = "F"; file[15] = good ? "O" : "X";
+      file[20] = 8'd1; file[21] = t; file[22] = wp; file[23] = 8'd0; file[24] = 8'd0;
+      file[80] = "T"; file[81] = "M"; file[82] = "A"; file[83] = "P";
+      file[248] = "T"; file[249] = "R"; file[250] = "K"; file[251] = "S";
+    end
+  endtask
+  localparam integer MA = 65536, MB = 98304, MC = 131072;   // three MOOF sizes, a few blocks each
+  task moof_tests;
+    begin
+      $display("---- 10. MOOF images and the held mount");
+      put_moof(MA, 8'd2, 8'd0, 8'h00, 1);
+      load(MA, 0);
+      compare(0, MA, 0);
+      check(mism == 0, "a DS GCR MOOF: resident byte for byte", mism, 0);
+      check(disk_in && img_ds && !img_mfm && !img_hd && !img_800k && !img_tags && !readonly,
+            "  in, two sides, GCR, no tags, writable", {disk_in, img_ds, img_mfm, img_hd, img_800k, img_tags, readonly}, 7'b1100000);
+      check(moof_bytes == MA && moof_period == 16 * 19584, "  its size, and a 2 us cell (16 ticks)", moof_bytes, MA);
+
+      put_moof(MB, 8'd3, 8'd0, 8'h5A, 1);                  // B, an HD MOOF, over A
+      x1 = xfers; w1 = writes;
+      mount(MB, 0); repeat (2) @(posedge clk);
+      check(disk_in && readonly && loading, "a MOOF over a MOOF: held, write-protected", {disk_in, readonly, loading}, 3'b111);
+      repeat (200000) @(posedge clk);
+      check(xfers == x1 && writes == w1, "  no sector read, no word written", (xfers - x1) + (writes - w1), 0);
+      check(moof_bytes == MA && moof_period == 16 * 19584 && img_ds && !img_mfm && !img_hd,
+            "  and the old disk keeps its own geometry while held", moof_bytes, MA);
+      pulse_eject;
+      check(!disk_in, "the eject: the old disk out", disk_in, 0);
+      wait_load;
+      compare(0, MB, 0);
+      check(mism == 0, "  the held HD MOOF loads, resident", mism, 0);
+      check(disk_in && img_ds && img_mfm && img_hd && !readonly, "  in, two sides, MFM, HD, writable",
+            {disk_in, img_ds, img_mfm, img_hd, readonly}, 5'b11110);
+      check(moof_bytes == MB && moof_period == 8 * 19584, "  its size, and a 1 us cell (8 ticks)", moof_bytes, MB);
+
+      clear_file(819200); put_mdb(0, 16'h4244, 16'd1594, 32'd512);   // an 800K sector image over the MOOF
+      x1 = xfers;
+      mount(819200, 0); repeat (200000) @(posedge clk);
+      check(disk_in && readonly && xfers == x1, "a sector image over a MOOF: held", {disk_in, readonly, xfers == x1}, 3'b111);
+      check(moof_bytes == MB && img_mfm && img_hd, "  the MOOF's geometry stays while held", moof_bytes, MB);
+      pulse_eject; wait_load;
+      compare(0, 819200, 0);
+      check(mism == 0 && disk_in && moof_bytes == 0 && moof_period == 0 && img_800k && !img_mfm,
+            "  at the eject the 800K loads: no MOOF geometry left", moof_bytes, 0);
+
+      put_moof(MC, 8'd1, 8'd0, 8'h33, 1);                  // an SS GCR MOOF over the 800K
+      x1 = xfers;
+      mount(MC, 0); repeat (200000) @(posedge clk);
+      check(disk_in && readonly && xfers == x1 && moof_bytes == 0 && img_800k,
+            "a MOOF over a sector image: held, no MOOF geometry yet", moof_bytes, 0);
+      pulse_eject; wait_load;
+      compare(0, MC, 0);
+      check(mism == 0 && disk_in && !img_ds && !img_mfm && moof_bytes == MC && moof_period == 16 * 19584,
+            "  at the eject the SS MOOF loads: one side, GCR, its size", moof_bytes, MC);
+
+      put_moof(MA, 8'd2, 8'd1, 8'h44, 1);                  // the INFO write-protect bit
+      load(MA, 0);
+      check(disk_in && readonly && moof_bytes == MA, "a MOOF whose INFO says write-protected: read-only", {disk_in, readonly}, 2'b11);
+
+      put_moof(MA, 8'd2, 8'd0, 8'h66, 0);                  // INFX: not a MOOF's INFO
+      load(MA, 0);
+      check(!disk_in && !loading && moof_bytes == 0, "a MOOF with a bad INFO chunk: not a disk", {disk_in, loading}, 2'b00);
+
+      put_moof(MA, 8'd2, 8'd0, 8'h77, 1);                  // a file past the 4 MiB window
+      empty_drive; x1 = xfers; w1 = writes;
+      mount(4194304 + 512, 0); repeat (200000) @(posedge clk);
+      check(!disk_in && !loading && xfers == x1 && writes == w1 && moof_bytes == 0,
+            "a file over 4 MiB: refused unread, the drive empty", (xfers - x1) + (writes - w1), 0);
+      load(MA, 0);
+      check(disk_in && moof_bytes == MA, "  and the next MOOF loads as ever", moof_bytes, MA);
+    end
+  endtask
+
   initial begin
     repeat (10) @(posedge clk); #1 reset_n = 1;
     repeat (5) @(posedge clk);
+    if ($test$plusargs("MOOFONLY")) begin
+      moof_tests;
+      if (fails == 0) $display("==== PASS: %0d checks, item 10 alone", checks);
+      else            $display("==== FAIL: %0d of %0d checks (item 10 alone)", fails, checks);
+      $finish;
+    end
     if ($test$plusargs("SWAPONLY")) begin
       swap_tests;
       if (fails == 0) $display("==== PASS: %0d checks, item 9 alone", checks);
@@ -471,6 +569,7 @@ module tb_se30_flp_loader;
     check(disk_in && !img_ds, "  and the new one loads and comes in", {disk_in, img_ds}, 2'b10);
 
     swap_tests;
+    moof_tests;
 
     // ---- 7. the HPS side and the port
     $display("---- 7. the HPS side and the disk port");
