@@ -111,6 +111,15 @@ set_false_path -hold -from [get_registers {*|iici_mdu:mdu|q_*}] -to [get_registe
 # left bit 19 0.13-0.25 ns short in the first builds with the cache card.
 set_false_path -hold -from [get_registers {*|tg68k:cpu|kk_din[*]}] -to [get_registers {*|tg68k:cpu|din_r[*]}]
 
+# the cache card's data RAMs (their read address, clk_sys) -> the wrapper's kk_din (clk_k): no hold relationship.
+# kk_din takes the card's long at the clk_k edge that ends a hit (s == 2, tg68k.v); on that edge the RAMs read
+# again, at the same entry - the kernel's address cannot move before it sees the acknowledge kk_din and kk_dsack
+# carry from this edge, and a walker's index bits are its descriptor's - and no data write lands there (a fill
+# lands at a phi2 edge).  So the RAMs' output does not change on the edge kk_din samples it.  The merged tree's
+# first IIci build (merge2, 2026-12-19) left xc_d3 -> kk_din[25/26/28] 0.16-0.30 ns short through the 0.3 ns guide
+# (0.86 ns of clock skew).  sim: tg68k.v g_xchold watches every hit (sim/iici_vid CACHE=7, XHPLANT=1 its test).
+set_false_path -hold -from [get_keepers {*|tg68k:cpu|altsyncram:g_xc.xc_d*}] -to [get_registers {*|tg68k:cpu|kk_din[*]}]
+
 # the bus registers kb_* -> the MDU's held request q_*: no hold relationship.  kb_* move at clk_k's rising
 # edges (phi1); q_* load on mem_start, which has ECS in it, and ECS is kb_ecs && phi2 (tg68k.v): phi2 edges
 # only.  The first build with the cache card left kb_dout -> q_wdata 0.14-0.32 ns short.

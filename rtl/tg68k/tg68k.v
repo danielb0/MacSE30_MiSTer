@@ -827,6 +827,24 @@ module tg68k #(
       kk_dout  <= k_dout;
       kk_fs    <= !(walk && !kc_wdone) && (((s == 3'd0) && !post) || (kc_end0 && post && (berr || pb_n == 3'd1)));
     end
+  // synthesis translate_off
+  // the card's data RAMs -> kk_din (MacIIci.sdc: no hold relationship): at the edge kk_din takes xc_dq, the
+  // RAMs read the entry they read an edge before, and no write lands.  +XC_HOLD_PLANT: report every take (the test)
+  generate if (XC) begin : g_xchold
+    reg  [14:0] xh_ridx = 0;
+    reg         xh_plant = 0, xh_seen = 0;
+    initial     xh_plant = $test$plusargs("XC_HOLD_PLANT");
+    always @(posedge clk_k) begin
+      if (reset_n && (kc_s4 || b_beat) && !berr && xc_hit) begin
+        if (xh_plant || (xc_ridx != xh_ridx) || (g_xc.xc_dwe_q != 4'b0000))
+          $display("==== XC FAIL: kk_din took the card's data with its read address moving or a write landing, %0t", $time);
+        if (!xh_seen) $display("---- XC hold watch: first card hit into kk_din at %0t", $time);
+        xh_seen <= 1;
+      end
+    end
+    always @(posedge clk) xh_ridx <= xc_ridx;
+  end endgenerate
+  // synthesis translate_on
   wire        kc_wsel   = !kk_post && (kk_walk || (w_req && !kk_wack));
   wire        kc_fetch  = !kc_wsel && (k_busstate == 2'b00) && !park;
   wire        kc_dread  = !kc_wsel && (k_busstate == 2'b10) && !park;
