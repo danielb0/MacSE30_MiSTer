@@ -188,9 +188,14 @@ localparam CONF_STR = {
 	"O[7:6],Mouse speed,Normal,/2,/4,/8;",
 `ifdef MACIICX
 	"O[5],Power switch,Normal,Locked on;",
+	"O[18],Model,IIcx,IIx;",
 `endif
 	"-;",
+`ifdef MACIICX
+	"R[0],Reset & Apply Memory, Model;",
+`else
 	"R[0],Reset & Apply Memory;",
+`endif
 	"R[3],Wipe PRAM (erases settings!);",
 	"-;",
 	"R[17],Interrupt (NMI / MacsBug);",
@@ -417,6 +422,10 @@ wire  [1:0] mem_max = (!sdram_sz[15] || sdram_sz[1:0] < 2'd2) ? 2'd1 :
 assign      menumask = {13'd0, mem_max == 2'd3, mem_max == 2'd2, mem_max == 2'd1};
 reg   [1:0] ram_size = 0;
 always @(posedge clk_sys) if (!machine_reset_n) ram_size <= (status[11:10] > mem_max) ? mem_max : status[11:10];
+// The IIcx build's "Model" (backlog item 7): the IIx's identity lines, read by the ROM at start-up,
+// so latched while the machine is held, as the memory is.
+reg         iix = 0;
+always @(posedge clk_sys) if (!machine_reset_n) iix <= IICX && status[18];
 
 ///////////////////////   PERSISTENT PRAM   //////////////////////
 // The RTC's 256 bytes in one sector of the SC5 image (plan 13.2, the LC
@@ -909,7 +918,7 @@ se30_machine #(.EXT_DRIVE(EXT_DRIVE), .CDROM_EN(CDROM_EN), .KCLK(KCLK), .IICX(II
 	.vr_req(vr_req), .vr_we(vr_we), .vr_addr(vr_addr), .vr_be(vr_be), .vr_wdata(vr_wdata), .vr_rdata(vr_rdata), .vr_ack(vr_ack),
 	.vidout(vidout), .rgb(rgb), .dbg_card(dbg_card), .hsync_n(hsync_n), .vsync_n(vsync_n), .hblank(hblank), .vblank(vblank),
 	.dbg_tr_addr(dbg_tr_addr), .dbg_tr_data(dbg_tr_data), .dbg_tr_wptr(dbg_tr_wptr),
-	.nmi_n(!status[17]),
+	.nmi_n(!status[17]), .iix(iix),
 	.pace_en(1'b1),
 	.dbg_addr(dbg_addr), .dbg_fc(dbg_fc), .dbg_as_n(dbg_as_n), .dbg_rw_n(dbg_rw_n),
 	.dbg_dsack_n(dbg_dsack_n), .dbg_berr(dbg_berr), .dbg_halted(dbg_halted), .reset_out_n(reset_out_n),

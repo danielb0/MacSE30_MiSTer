@@ -54,13 +54,15 @@ T0=$(date +%s)
 # IICX=1: the IIcx build (plan 14.3 step 4), logged to run_iicx.log
 IICX=${IICX:-0}
 LOG=run.log; [ "$IICX" = 1 ] && LOG=run_iicx.log
+# IIX=1 (with IICX=1): the IIcx's Model option set to IIx (backlog item 7), logged to run_iix.log
+IIX=${IIX:-0}; [ "$IIX" = 1 ] && LOG=run_iix.log
 [ "${KCLK:-0}" = 1 ] && LOG=${LOG%.log}_kclk.log
 # a 512 KB ROM image (the IIci's): GLUE's ROM address one bit wider, its own log
 ROM_AW=16; [ $(stat -c %s "$ROM") = 524288 ] && { ROM_AW=17; LOG=${LOG%.log}_rom512.log; }
 # RAM_SIZE (0-3 = 8/16/32/64 MB) and MODULE_MB (32/64/128), plan 13.6
 RAM_SIZE=${RAM_SIZE:-0}; MODULE_MB=${MODULE_MB:-32}
 [ "$RAM_SIZE" != 0 ] && LOG=run_ram${RAM_SIZE}_m${MODULE_MB}.log
-"$MODELSIM/vsim.exe" -c -quiet -gIICX=$IICX -gKCLK=${KCLK:-0} -gROM_AW=$ROM_AW -gRAM_SIZE=$RAM_SIZE -gMODULE_MB=$MODULE_MB ${VSIMARGS:-} -do "set StdArithNoWarnings 1; set NumericStdNoWarnings 1; run -all; quit -f" work.tb_se30_machine > $LOG 2>&1
+"$MODELSIM/vsim.exe" -c -quiet -gIICX=$IICX -gIIX=$IIX -gKCLK=${KCLK:-0} -gROM_AW=$ROM_AW -gRAM_SIZE=$RAM_SIZE -gMODULE_MB=$MODULE_MB ${VSIMARGS:-} -do "set StdArithNoWarnings 1; set NumericStdNoWarnings 1; run -all; quit -f" work.tb_se30_machine > $LOG 2>&1
 T1=$(date +%s)
 grep -E '^# (---- |==== |FAIL |     )' $LOG | sed 's/^# //'
 echo "---- ModelSim wall clock: $((T1 - T0)) s"

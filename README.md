@@ -177,6 +177,11 @@ keyboard, the ACPI Power key) or the OSD's reset turns it on again. With the OSD
 **Power switch** set to **Locked on**, Shut Down restarts the Mac instead, as with the
 IIcx's rear switch locked on.
 
+The OSD's **Model** makes the IIcx core a **Macintosh IIx** (use **Reset & Apply Memory, Model**):
+the ROM reads the IIx's identity lines and the Mac reports itself as a IIx. Everything else
+is the IIcx core: the same ROM, the 68030 and 68882, the video card in slot 9, and three
+slots where the real IIx has six (the others are empty).
+
 ## Keyboard
 
 Alt is the Command (⌘) key and the Windows key is Option (⌥). Hold Shift after the startup

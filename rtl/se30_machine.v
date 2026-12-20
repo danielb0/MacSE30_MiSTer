@@ -137,6 +137,7 @@ module se30_machine #(
 
   // the programmer's switch
   input         nmi_n,                 // the interrupt button, low while pressed
+  input         iix,                   // the IIcx build as a IIx (backlog item 7): PA6 and PB3 low; the top latches it at reset
   input         pace_en,               // the kernel held to the 68030's instruction times (plan 1.17.5)
 
   // the keyboard, the mouse and the time, from hps_io
@@ -398,12 +399,14 @@ module se30_machine #(
   wire  [7:0] via1_pa_out, via1_pa_oe, via1_pb_out, via1_pb_oe;
   wire  [7:0] via2_pa_out, via2_pa_oe, via2_pb_out, via2_pb_oe;
   wire  [6:0] via1_ifr, via1_ier, via2_ifr, via2_ier;
-  wire  [7:0] via1_pa_ext = {scc_w_req_n, 7'h7F};       // PA7 SCCWREQ*; PA6-0 undriven (ALTVID, HDSEL, OVERLAY, SYNC out; PDS straps)
+  wire        iix_id = IICX && iix;      // the IIx (Guide Table 4-5: CPU.ID1 = PA6 tied low on the II and IIx; the ROM's box table at $4083F79E
+                                         // tells the II from the IIx by PB3 alone, so the IIx's reads 0): box flag 1
+  wire  [7:0] via1_pa_ext = {scc_w_req_n, !iix_id, 6'h3F};   // PA7 SCCWREQ*; PA6 the IIx's CPU.ID1 (low), else undriven; PA5-0 undriven (HDSEL, OVERLAY, SYNC out; PDS straps)
   wire  [7:0] via1_pb_ext = {4'b1111, adb_int_n, 2'b11, rtc_d};   // PB3 ADB-INT*, PB0 the clock's data; the rest undriven or outputs
   // the IIcx (plan 14.2 items 2-3): IRQ*1 is slot $9's card; PB3 is open (reads 1), which with PA6's
-  // pull-up makes box flag 2
+  // pull-up makes box flag 2 (the Model option's IIx: both low, box flag 1)
   wire  [7:0] via2_pa_ext = IICX ? {2'b11, 5'b11111, card_irq_n} : {2'b11, irq6_n, 5'b11111};   // RAMSIZ undriven; IRQ*6 the video's latch; IRQ*5-1 the empty PDS
-  wire  [7:0] via2_pb_ext = IICX ? {2'b10, nb_tm, 4'b1111} : 8'b1011_0111;   // PB6 SNDEXT* tied low; PB3 low on the SE/30, open on the IIcx; PB5/PB4 the NuChip's status (the SE/30's empty PDS: high)
+  wire  [7:0] via2_pb_ext = IICX ? {2'b10, nb_tm, !iix_id, 3'b111} : 8'b1011_0111;   // PB6 SNDEXT* tied low; PB3 low on the SE/30, open on the IIcx, low on the IIx; PB5/PB4 the NuChip's status (the SE/30's empty PDS: high)
   wire  [7:0] via1_pa_pin = (via1_pa_oe & via1_pa_out) | (~via1_pa_oe & via1_pa_ext);
   wire  [7:0] via1_pb_pin = (via1_pb_oe & via1_pb_out) | (~via1_pb_oe & via1_pb_ext);
   wire  [7:0] via2_pa_pin = (via2_pa_oe & via2_pa_out) | (~via2_pa_oe & via2_pa_ext);

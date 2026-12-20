@@ -26080,6 +26080,12 @@ section records what is read before any RTL.
    (sheets 4, 12), so it reads 1 as an undriven input (4.3). Both high = the
    IIcx. The *Guide* (Table 4-5): `CPU.ID` "tied low in the Macintosh II and
    IIx"; Table 4-15: PB3 "not used" on the IIx, IIcx.
+   THE IIx OPTION (backlog item 7, 2026-12-20): the IIcx build's OSD "Model"
+   (status[18], latched at reset in MacSE30.sv as the memory is) drives PA6
+   and PB3 low: box flag 1. PB3's level is fixed by the ROM's own table (with
+   PA6 low, PB3 alone tells the II from the IIx; Table 4-15's "not used" is
+   wiring, not a level); MAME's maciix agrees ($81 / $87, a cross-check). No
+   IIx schematic on hand. Bench: sim/machine IICX=1 IIX=1 (run_iix.log).
 3. **VIA differences from the SE/30** (*Guide* Tables 4-5, 4-9, 4-14, 4-15;
    schematic sheet 4):
    - VIA1 PA6: SE/30 output `vPage2`; IIcx input ROMSENSE (above). No

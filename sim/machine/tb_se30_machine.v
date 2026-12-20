@@ -51,6 +51,7 @@ module tb_se30_machine;
   // the IIcx build (plan 14.3 step 4): run.sh's IICX=1 sets this; the same
   // ROM, the same checks, the card in slot $9 in place of the 1-bit video
   parameter IICX = 0;
+  parameter IIX = 0;                    // the IIcx as a IIx (backlog item 7): run.sh's IIX=1
   // KCLK=1 (run.sh): the kernel on its own clock, clk_k = clk_sys / 2 (tg68k.v
   // CLOCKING; the IIci work), phi from it as MacSE30.sv's SE30_KCLK makes it
   parameter KCLK = 0;
@@ -155,7 +156,7 @@ module tb_se30_machine;
     .cardrom_we(1'b0), .cardrom_waddr(12'd0), .cardrom_wdata(8'd0), .clk_pix(clk_sys),
     .vr_req(vr_req), .vr_we(vr_we), .vr_addr(vr_addr), .vr_be(vr_be), .vr_wdata(vr_wdata), .vr_rdata(vr_rdata), .vr_ack(vr_ack),
     .vidout(vidout), .hsync_n(hsync_n), .vsync_n(vsync_n), .hblank(hblank), .vblank(vblank),
-    .nmi_n(nmi_tb_n),
+    .nmi_n(nmi_tb_n), .iix(IIX),
     .pace_en(1'b1),
     .dbg_addr(cpu_addr), .dbg_fc(cpu_fc), .dbg_as_n(cpu_as_n), .dbg_rw_n(cpu_rw_n),
     .dbg_dsack_n(dsack_n), .dbg_berr(berr), .dbg_halted(halted), .reset_out_n(reset_out_n),
@@ -381,6 +382,8 @@ module tb_se30_machine;
     check(!halted && since_new >= LOOP_CYCLES, "the run ends in a long loop (the RAM tests'), not a halt or the cycle limit");
     check(machine.dbg_regs[63:32] === 32'h0, "... with D6 = 0: no start-up test has failed (plan 3.8 item 23)");
     check(chip.errors == 0, "the SDRAM model saw no datasheet violation");
+    check(machine.via1_pa_ext[6] === !(IICX && IIX) && machine.via2_pb_ext[3] === (IICX && !IIX),
+          "identity lines: PA6/PB3 = 1/0 SE/30, 1/1 IIcx, 0/0 IIx (backlog item 7)");
 
     // ---- phase 3: the programmer's interrupt button, one long press (+NMIPLANT: no latch)
     $display("---- the interrupt button: held for 40,000 clocks, then released");
