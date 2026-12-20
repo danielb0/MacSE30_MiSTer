@@ -24043,6 +24043,24 @@ strike what is done).** Each on a scratch copy of the image unless noted.
     MAME comparison; the cause was never identified (seen on a 10-19 build;
     the later kernel fixes, KNOWN ISSUES 31 onward, and E2 landed since). If it
     returns, the MAME maciicx comparison above is the first step.
+    **BACK ON THE IIci (Daniel, 2026-12-20, nmi1/moof builds, screenshot
+    `C:\temp\Mac\Screenshots\20261220_125458-screen.png`):** the same grey
+    screen during A/UX's start, now EIGHT streaks 160 px apart on the top
+    line (the IIcx: five, 128 px), cleared after a few seconds. **MAME
+    maciici, A/UX 3.1.1 (aux31.chd, fresh copy, 16 MB, headless, a frame
+    every 0.5 s, `C:\temp\Mac\mame\iicichk\`):** both grey spells (the
+    kernel's start, frames 98-112, and the Mac environment's, 153-203) are
+    a clean grey with only the watch cursor - no streaks
+    (`iicichk\top_cmp.png`: MAME's two spells over the board's line). So
+    MAME does not draw them; not evidence about real hardware, but it
+    points at the core. Same kernel as the IIcx since the merge, so KNOWN
+    ISSUES 31+ did not cure it here; the IIcx's change on k24e2 that may
+    have hidden it was its card's dot clock (IIcx only). Next (board,
+    ~5 min): the same boot on the released IIci (20261125) - present there
+    = long-standing, absent = new since the merge/MOOF/NMI. Cosmetic.
+    **DONE (Daniel, 2026-12-20): the released IIci (20261125) shows the
+    streaks too** - long-standing on the IIci, not a regression. Open,
+    cosmetic; after the release (pre-release rule: Mac-affecting bugs only).
 15. **A/UX's "System Software" figure, SE/30 against IIcx** (Daniel,
     2026-10-24; AFTER THE RELEASE - "interesting, but almost certainly not
     a bug"): the same image shows ~5 MB on the SE/30, 6-7 MB on the IIcx.
