@@ -190,7 +190,7 @@ module se30_fdhd #(
   reg  [22:0] acc;                     // units into the cell under the head
   wire [22:0] acc_n = acc + {4'd0, U_FCLK};
   wire        cell_end = c16_en && motor_on && acc_n >= rotation_period;
-  reg         cs_q;                    // a cell began at the last FCLK: its bit is ready
+  reg         cs_q, cs_q2;             // a cell began a clock / two clocks ago: its bit is ready
   reg  [17:0] pos;                     // the cell under the head
   reg  [17:0] tacc;                    // /TACH: 120 toggles a revolution
   wire [18:0] tach_n = {1'b0, tacc} + 19'd120;
@@ -269,7 +269,7 @@ module se30_fdhd #(
       dir <= 0; motor_on <= 0; eject_latch <= 0; mfm <= 0; track <= 0;
       step_n <= 1; step_t <= 0; settle <= 0; spin <= 0;
       lstrb_d <= 0; disk_d <= 0; eject <= 0;
-      acc <= 0; cs_q <= 0; pos <= 0; tacc <= 0; tach <= 1; pulse <= 0; noise <= 16'h0001;
+      acc <= 0; cs_q <= 0; cs_q2 <= 0; pos <= 0; tacc <= 0; tach <= 1; pulse <= 0; noise <= 16'h0001;
       wr_q <= 0; rec <= 0; wrote <= 0; wcur <= 0; wt <= 0; wcount <= 0; pend1 <= 0; had_t <= 0;
       rec_cells <= 0;
       we_r <= 0; wbit_r <= 0; wa_r <= 0;
@@ -321,6 +321,14 @@ module se30_fdhd #(
         end
       end
 
+      // RD's bit: the track buffer answers trk_addr a clock later, so the
+      // bit of the cell that began at clock E is taken at E + 2, whatever
+      // c16_en does in between (at 2 clk per FCLK, as on the SE/30, that is
+      // the next FCLK, as it always was; at 25 MHz c16_en can come on two
+      // clocks running, and the next FCLK would take the last cell's bit)
+      cs_q  <= cell_end;
+      cs_q2 <= cs_q;
+
       if (c16_en) begin
         if (step_t != 0) begin step_t <= step_t - 1'b1; if (step_t == 1) step_n <= 1; end
         if (settle != 0) settle <= settle - 1'b1;
@@ -328,7 +336,6 @@ module se30_fdhd #(
 
         // the disk turns: a cell every 32 FCLK (GCR) or 15.6672 (MFM), RD's
         // bit taken a FCLK into the cell
-        cs_q <= cell_end;
         if (motor_on) begin
           if (cell_end) begin
             acc <= acc_n - rotation_period;
@@ -339,9 +346,9 @@ module se30_fdhd #(
             noise <= {noise[14:0], noise[15] ^ noise[13] ^ noise[12] ^ noise[10]};
           end else acc <= acc_n;
         end
-        if (motor_on && cs_q && read_bit && !rec) pulse <= 4'd8;
-        else if (pulse != 0) pulse <= pulse - 1'b1;
+        if (pulse != 0 && !(motor_on && cs_q2 && read_bit && !rec)) pulse <= pulse - 1'b1;
       end
+      if (motor_on && cs_q2 && read_bit && !rec) pulse <= 4'd8;
 
       // a disk arriving with the motor on: 1.0 s (3.4.4 T3)
       if (disk_in && !disk_d && motor_on) spin <= (spin > T_DIN) ? spin : T_DIN;
