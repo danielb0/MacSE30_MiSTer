@@ -22999,6 +22999,30 @@ Daniel - add to it, move items out when fixed).**
    so it needs Main's side looked at first. Numbered 67 because the iici
    branch already has 65-66. Consequence now: the SCSI ring is not a
    place to find M10Ks (Meauxdal's build: the next-release backlog, MOOF).
+   MEASURED + DESIGNED, PARKED (Daniel 2026-12-20: "Not yet", "we'll do
+   it later"). Where the time goes: hps_io drops sd_ack at the end of the
+   SPI transfer, before Main's file write, so the core's ring is already
+   free while Main writes; Main serves one request at a time
+   (UIO_BUFFER_SIZE 16384 = the 32-sector cap; user_io.cpp ~3300:
+   spi_block_read, then FileSeek + FileWriteAdv on an O_RDWR|O_SYNC
+   image). So each 16 KB costs Main's poll gap + SPI + one O_SYNC write,
+   and the core has nothing left to overlap. SD COST on Daniel's MiSTer
+   (/media/fat, tools/sd_sync_write_time.py: O_SYNC overwrites of an 8 MB
+   file, 3 runs each): 16 KB 4.57-4.80 ms/write (3.42-3.59 MB/s); 64 KB
+   8.62-8.75 ms (7.49-7.60 MB/s); 256 KB 19.52-20.12 ms (13.03-13.43
+   MB/s). = ~3.5 ms fixed per write + ~15 MB/s: at 16 KB the fixed part is
+   ~3/4 of Main's write time; 64 KB chunks ~2x, 256 KB ~4x Main's write
+   rate (the end-to-end gain is smaller: SPI and polling stay). THE FIX
+   (a Main change, upstream PR; no core change): a write-coalescing
+   cache for MacSE30/MacIIcx/MacIIci through Main's per-core
+   sd_image_service hook, as upstream already does for the HP 9000
+   (support/hp9k/hp9k_disk.cpp: "each O_SYNC write costs ~4 ms"; 8 x 64
+   KB runs, flush after 20 ms idle or 500 ms age) and NeXT (#1462,
+   4e03abc: 8 x 64 KB run-coalescing cache, idle + unmount flushes); reads
+   must see cached data; flush on unmount and core change. Cost: up to
+   ~0.5 s of writes in RAM at a power cut. Board test needs an ARM build
+   of Main; yardstick = Norton Detailed Ratings, Disk, 64K/256K writes,
+   same disk image, before and after.
 
 65. **OPEN (IIci only; Daniel 2026-11-14: "put it on the list") - THE KCLK
 WRAPPER'S clk_sys <-> clk_k CROSSINGS ARE HELD SAFE BY THE FITTER, NOT BY THE
