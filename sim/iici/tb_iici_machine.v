@@ -28,6 +28,7 @@
 
 module tb_iici_machine;
   parameter PORTRAIT = 0;              // run.sh's PORTRAIT=1: the Portrait Display
+  parameter RGB12 = 0;                 // run.sh's RGB12=1: the 12-inch RGB, 512 x 384
   parameter XCARD = 0;                 // run.sh's XCARD=1 / 2: the RAM cache card fitted, 32 KB / 128 KB
   parameter IIXX = 0;                  // run.sh's IIXX=1: the IIxx (unpaced, the MDU's FAST memory) - the documented lengths not checked
   parameter SDRAM = 0;                 // run.sh's SDRAM=1: the memory through rtl/iici_sdram.v and the chip model
@@ -192,7 +193,7 @@ module tb_iici_machine;
   wire [15:0] late;
 
   iici_machine #(.FPU_UCODE("../../rtl/fpu/ucode/"), .IIXX(IIXX)) machine (
-    .clk(clk_sys), .clk_k(clk_k), .clk_vid(clk_vid), .portrait(PORTRAIT[0]), .phi1(phi1), .phi2(phi2), .reset_n(reset_n), .bank_a(2'd2), .bank_b(2'd2), .cache_card(XCARD[1:0]),
+    .clk(clk_sys), .clk_k(clk_k), .clk_vid(clk_vid), .portrait(PORTRAIT[0]), .rgb12(RGB12[0]), .phi1(phi1), .phi2(phi2), .reset_n(reset_n), .bank_a(2'd2), .bank_b(2'd2), .cache_card(XCARD[1:0]),
     .mem_req(mem_req), .mem_we(mem_we), .mem_burst(mem_burst), .mem_addr(mem_addr), .mem_be(mem_be),
     .mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack), .mem_soon(SDRAM ? s_msoon : 1'b0), .mem_refresh(mem_refresh),
     .v_req(v_req), .v_addr(v_addr), .v_rdata(v_rdata), .v_ack(v_ack),

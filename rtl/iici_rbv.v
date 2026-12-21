@@ -30,7 +30,8 @@
 //                slot lines enabled in $12.
 //   $10 monitor  2-0 COLORS (bit 2 always 0: 0-3 = 1-8 bpp), 5-3 MON.ID
 //                read only (110 the 640 x 480 monitor, 001 the Portrait
-//                Display), 6 VID.OFF, 7 VID.3ST
+//                Display, 010 the 12-inch RGB, S 6.2.12 (c)), 6 VID.OFF,
+//                7 VID.3ST
 //   $11 chip test  as written; its functions need the TEST* pin low
 //   $12 slot enables  6-0, set / clear on bit 7; reads bit 7 as 0
 //   $13 flag enables  4-0, set / clear on bit 7; reads bit 7 as 1, 5-6 as 0
@@ -41,7 +42,15 @@
 //              525 (HFP 64, HS 64, HBP 96; VFP 3, VS 3, VBP 39), 66.67 Hz
 //   640 x 870: a dot every clock (57.28 MHz), 832 x 918 (HFP 32, HS 80,
 //              HBP 80; VFP 3, VS 3, VBP 42), 75.0 Hz; 1, 2, 4 bpp
-//   `portrait` picks the monitor; the top latches it at reset.
+//   512 x 384: the 12-inch RGB (S 6.2.12 (c): "Modified Apple II-GS RGB",
+//              24.48 kHz, the 15.6672 MHz dot clock made in the RBV), a dot
+//              on PIX12_NUM of every PIX12_DEN clocks, 640 x 407 (HFP 16,
+//              HS 32, HBP 80; VFP 1, VS 3, VBP 19), 60.15 Hz - the numbers
+//              of Apple's LC 475 / Quadra 605 developer note, Table 2-2,
+//              "12-inch color" (S's own timing section, 6.13, is not in
+//              the scan); 1, 2, 4 and 8 bpp (S 6.10)
+//   `portrait` and `rgb12` pick the monitor (never both); the top latches
+//   them at reset.
 //
 // THE FIFO: 16 longs, written in clk from the MDU's bursts, read in clk_vid
 //   (Gray-coded pointers, two flip-flops each way).  Whenever 8 or fewer
@@ -70,6 +79,8 @@
 module iici_rbv #(
   parameter PIX_NUM = 189,             // 640 x 480: ce_pix on PIX_NUM / PIX_DEN of clk_vid (30.24 of 57.28 MHz)
   parameter PIX_DEN = 358,
+  parameter PIX12_NUM = 258,           // 512 x 384: 15.6672 MHz from clk_vid's 57.142857 (1200 / 21): within 1.5 ppm
+  parameter PIX12_DEN = 941,
   parameter TICK    = 260469,          // C16M clocks per 60.15 Hz tick (16.63 ms)
   parameter EARLY   = 1                // the FIFO's earlier request at the two fastest modes (S 6.3.2); 0 for the bench's comparison
 ) (
@@ -78,6 +89,7 @@ module iici_rbv #(
   input             reset_n,           // RESET* (the machine's, and the RESET instruction's)
   input             c16_en,
   input             portrait,          // the monitor: 1 = the Portrait Display (latched at reset by the top)
+  input             rgb12,             // ... 1 = the 12-inch RGB, 512 x 384 (with portrait 0)
 
   // the CPU, through the MDU: 8-bit ports
   input             rbv_sel,
@@ -135,7 +147,7 @@ module iici_rbv #(
   reg  [2:0] vb_sync;                  // vertical blanking from clk_vid
   wire       vsync_c = vs_sync[1];
 
-  wire [2:0] sense = portrait ? 3'b001 : 3'b110;
+  wire [2:0] sense = portrait ? 3'b001 : rgb12 ? 3'b010 : 3'b110;
   wire       vblank_c = vb_sync[1];
   // S 6.2.3, 6.2.10: the lines' levels; bit 6 the vertical blanking's (VID.3ST: the SLOT0.IRQ* pin, high)
   wire [7:0] slots = {1'b0, monp[7] || !vblank_c, slot_irq_n, 3'b111};
@@ -274,7 +286,7 @@ module iici_rbv #(
   // 8-bit 13-inch or 4-bit 15-inch video".  Ours asks TWO earlier, at 10 held: the chip's burst brings a
   // long every two CPU clocks, so its three are used before the sixth arrives; the SDRAM brings all eight
   // within 240 ns of the first, and 11 + 8 could pass the 16 held when the first comes quickly
-  wire       fast = (EARLY != 0) && (portrait ? (monp[1:0] == 2'd2) : (monp[1:0] == 2'd3));
+  wire       fast = (EARLY != 0) && !rgb12 && (portrait ? (monp[1:0] == 2'd2) : (monp[1:0] == 2'd3));   // S 6.3.2: not the 12-inch
   assign vid_req = busy && (got != 4'd8);
   assign dbg_fifo = {dbg_underflow, busy, hold, vid_req, got, cnt_c, monp[7:6], monp[1:0]};   // (the count is clk_vid's, read at rest)
   always @(posedge clk or negedge reset_n)
@@ -306,7 +318,7 @@ module iici_rbv #(
   // =================================================================
   // clk_vid: the timing, the FIFO's read side, the pixels
   // =================================================================
-  reg  [2:0] port_s, voff_s;
+  reg  [2:0] port_s, rgb_s, voff_s;
   reg  [1:0] dep_s1, dep_s2;
   // The monitor's choice sets where this side starts (port_s, vc below).  A
   // register cannot be reset to a signal's value: Quartus built port_s[2]
@@ -318,40 +330,45 @@ module iici_rbv #(
   always @(posedge clk_vid or negedge reset_n)
     if (!reset_n) v_init <= 1; else v_init <= 0;
   always @(posedge clk_vid or negedge reset_n)
-    if (!reset_n) begin port_s <= 0; voff_s <= 0; dep_s1 <= 0; dep_s2 <= 0; end
-    else if (v_init) port_s <= {3{portrait}};
+    if (!reset_n) begin port_s <= 0; rgb_s <= 0; voff_s <= 0; dep_s1 <= 0; dep_s2 <= 0; end
+    else if (v_init) begin port_s <= {3{portrait}}; rgb_s <= {3{rgb12}}; end
     else begin
       port_s <= {port_s[1:0], portrait};
+      rgb_s  <= {rgb_s[1:0], rgb12};
       voff_s <= {voff_s[1:0], monp[6]};
       dep_s1 <= monp[1:0]; dep_s2 <= dep_s1;
     end
   wire       port_v = port_s[2];
+  wire       rgb_v  = rgb_s[2];
   wire       voff   = voff_s[2];
   wire [1:0] depth  = dep_s2;
 
-  // the monitor's numbers (G Tables 12-5, 12-6)
-  wire [9:0] HT  = port_v ? 10'd832 : 10'd864;    // dots a line
-  wire [9:0] HS0 = port_v ? 10'd672 : 10'd704;    // sync from (640 + front porch)
-  wire [9:0] HS1 = port_v ? 10'd752 : 10'd768;    // ... to
-  wire [9:0] VT  = port_v ? 10'd918 : 10'd525;    // lines a frame
-  wire [9:0] VV  = port_v ? 10'd870 : 10'd480;    // visible lines
-  wire [9:0] VS0 = VV + 10'd3;                    // sync after a 3-line front porch, 3 lines
+  // the monitor's numbers (G Tables 12-5, 12-6; the 12-inch RGB's above)
+  wire [9:0] HA  = rgb_v  ? 10'd512 : 10'd640;    // visible dots a line
+  wire [9:0] HT  = port_v ? 10'd832 : rgb_v ? 10'd640 : 10'd864;    // dots a line
+  wire [9:0] HS0 = port_v ? 10'd672 : rgb_v ? 10'd528 : 10'd704;    // sync from (visible + front porch)
+  wire [9:0] HS1 = port_v ? 10'd752 : rgb_v ? 10'd560 : 10'd768;    // ... to
+  wire [9:0] VT  = port_v ? 10'd918 : rgb_v ? 10'd407 : 10'd525;    // lines a frame
+  wire [9:0] VV  = port_v ? 10'd870 : rgb_v ? 10'd384 : 10'd480;    // visible lines
+  wire [9:0] VS0 = VV + (rgb_v ? 10'd1 : 10'd3);  // sync after the front porch (3 lines; the 12-inch 1), 3 lines
+  wire [9:0] PN  = rgb_v ? PIX12_NUM[9:0] : PIX_NUM[9:0];
+  wire [10:0] PD = rgb_v ? PIX12_DEN[10:0] : PIX_DEN[10:0];
 
-  reg [9:0] pacc;
+  reg [10:0] pacc;
   always @(posedge clk_vid or negedge reset_n)
     if (!reset_n) begin pacc <= 0; ce_pix <= 0; end
     else if (v_init) ;
     else if (port_v) ce_pix <= 1;
-    else if (pacc + PIX_NUM >= PIX_DEN) begin pacc <= pacc + PIX_NUM - PIX_DEN; ce_pix <= 1; end
-    else begin pacc <= pacc + PIX_NUM; ce_pix <= 0; end
+    else if (pacc + PN >= PD) begin pacc <= pacc + PN - PD; ce_pix <= 1; end
+    else begin pacc <= pacc + PN; ce_pix <= 0; end
 
   reg  [9:0] hc, vc;
-  wire       h_act = (hc < 10'd640);
+  wire       h_act = (hc < HA);
   wire       v_act = (vc < VV);
   // from reset at vertical blanking: the FIFO fills before line 0
   always @(posedge clk_vid or negedge reset_n)
     if (!reset_n) begin hc <= 0; vc <= 10'd870; end
-    else if (v_init) vc <= portrait ? 10'd870 : 10'd480;
+    else if (v_init) vc <= portrait ? 10'd870 : rgb12 ? 10'd384 : 10'd480;
     else if (ce_pix) begin
       if (hc >= HT - 1'b1) begin hc <= 0; vc <= (vc >= VT - 1'b1) ? 10'd0 : vc + 1'b1; end
       else hc <= hc + 1'b1;

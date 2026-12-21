@@ -87,7 +87,7 @@ localparam CONF_STR = {
 	"-;",
 	"SC5,NVR,Mount PRAM;",
 	"-;",
-	"O[12],Monitor,640x480 RGB,Portrait 640x870;",
+	"O[19:18],Monitor,640x480 RGB,Portrait 640x870,512x384 RGB;",
 	"D2O[16:15],Portrait rotated,No,Clockwise,Anticlockwise;",
 	"O[2:1],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"O[9:8],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
@@ -262,12 +262,18 @@ end
 
 // the SIMMs and the monitor change only while the machine is held
 wire        big = sdram_sz[15] && (sdram_sz[1:0] >= 2'd2);   // a 64 or 128 MB module: bank B fits
-assign      menumask = {13'd0, !status[12], big, !big};   // bit 2: the 640 x 480 monitor chosen - rotation greyed out
+// The Monitor (backlog item 8, 2026-12-21): bits 19:18, 0 = 640 x 480, 1 = Portrait, 2 = the 12-inch RGB
+// (512 x 384); 3 is no choice (640 x 480).  It was bit 12 (two monitors): a saved Portrait choice
+// reads 640 x 480 once and is chosen again.
+wire  [1:0] mon_osd = (status[19:18] == 2'd3) ? 2'd0 : status[19:18];
+assign      menumask = {13'd0, mon_osd != 2'd1, big, !big};   // bit 2: no Portrait chosen - rotation greyed out
 reg   [1:0] bank_a = 2'd3, bank_b = 2'd0;
 reg         portrait = 0;
+reg         rgb12 = 0;
 reg   [1:0] cache_card = 0;                 // the RAM cache card: 0 none, 1 = 32 KB, 2 = 128 KB (fitted with the power off)
 always @(posedge clk_sys) if (!machine_reset_n) begin
-	portrait <= status[12];
+	portrait <= (mon_osd == 2'd1);
+	rgb12 <= (mon_osd == 2'd2);
 	cache_card <= (status[14:13] == 2'd3) ? 2'd0 : status[14:13];
 	case ((!big && status[11]) ? 2'd0 : status[11:10])
 		2'd0: begin bank_a <= 2'd3; bank_b <= 2'd0; end
@@ -472,7 +478,7 @@ se30_mouse_speed mouse_speed (.clk(clk_sys), .speed(status[7:6]), .ps2_in(ps2_mo
 
 iici_machine #(.IIXX(IIXX)) machine
 (
-	.clk(clk_sys), .clk_k(clk_k), .clk_vid(clk_vid), .portrait(portrait), .phi1(phi1), .phi2(phi2),
+	.clk(clk_sys), .clk_k(clk_k), .clk_vid(clk_vid), .portrait(portrait), .rgb12(rgb12), .phi1(phi1), .phi2(phi2),
 	.reset_n(machine_reset_n), .bank_a(bank_a), .bank_b(bank_b), .cache_card(cache_card),
 	.mem_req(mem_req), .mem_we(mem_we), .mem_burst(mem_burst), .mem_addr(mem_addr), .mem_be(mem_be),
 	.mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack), .mem_soon(mem_soon), .mem_refresh(mem_refresh),
@@ -692,8 +698,8 @@ altsource_probe #(.instance_id("PBE2"), .probe_width(68), .source_width(1), .sld
 `endif
 
 ///////////////////////   VIDEO   ////////////////////////////////
-// The RBV's picture on clk_vid.  Aspect: the 640 x 480 monitor 4:3; the
-// Portrait Display square pixels, 640:870.
+// The RBV's picture on clk_vid.  Aspect: the 640 x 480 monitor and the
+// 12-inch RGB (512 x 384) 4:3; the Portrait Display square pixels, 640:870.
 
 assign CLK_VIDEO = clk_vid;
 assign CE_PIXEL  = ce_pix;

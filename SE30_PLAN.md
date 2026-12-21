@@ -28988,6 +28988,25 @@ phi1) needs clk_sys = 50 MHz, 20 ns.
   the real ROM (the bench's run ends in the RAM tests, before any driver
   opens); Table 12-4's contention percentages measured; the scaler path
   (MacIIci.sv) and the SDRAM's video port.
+- *THE 12-INCH RGB, 512 x 384 (backlog item 8, 2026-12-21; Daniel: "Add the
+  512x384 mode to the backlog").* The RBV's third monitor: S 6.2.12 (c),
+  sense 010, "Modified Apple II-GS RGB monitor; resolution = 512 dots
+  horizontal by 384 dots vertical ... non-interlaced, with a 24.48 KHz line
+  rate. Uses a 15.6672 MHz dot clock, generated in the RBV"; the Blue Book
+  (vol 2 p. 181-182) lists it among the RBV's monitors and the ROM driver's
+  modes, 1-8 bpp (S 6.10 gives 8 bpp's bank-A share). The Guide's Table
+  12-8 (1990) still calls 010 "reserved". S's timing section (6.13) is not
+  in the scan; the numbers are the 12-inch colour monitor's, Apple's LC 475
+  / Quadra 605 developer note Table 2-2: 15.67 MHz, 640 dots a line (512,
+  HFP 16, HS 32, HBP 80), 407 lines (384, VFP 1, VS 3, VBP 19), 60.15 Hz;
+  they agree with S's 24.48 kHz. MAME's rbv.cpp (cross-check) uses the
+  same 640 x 407. The dot: 258 of every 941 clk_vid clocks (57.142857 MHz:
+  15.6672 within 1.5 ppm, 60.148 Hz). The FIFO's early request stays off
+  (S 6.3.2: 8-bit 13-inch and 4-bit portrait only). OSD: Monitor moved
+  from O[12] (two choices) to O[19:18] (640x480 / Portrait / 512x384); a
+  saved Portrait choice comes up as 640x480 once. Benches: sim/rbv three
+  monitors (run_rgb12.log), sim/iici RGB12=1. NOT YET: the board (the ROM
+  driver's Open with sense 010 - only the board shows it).
 - *THE PORTRAIT DISPLAY (2026-11-13; Daniel: "Please add it now. It would
   be a nice differentiator from the IIcx. We should have it in the first
   release." - this supersedes his "640 x 480 only at this stage").* The

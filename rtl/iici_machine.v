@@ -47,6 +47,7 @@ module iici_machine #(
   input         clk_k,
   input         clk_vid,               // 57.28 MHz: the RBV's video (THE PORTRAIT DISPLAY)
   input         portrait,              // the monitor: 1 = the Portrait Display, 0 = 640 x 480 (latched at reset by the top)
+  input         rgb12,                 // ... 1 = the 12-inch RGB, 512 x 384 (with portrait 0)
   input         phi1,
   input         phi2,
   input         reset_n,
@@ -263,7 +264,7 @@ module iici_machine #(
   wire       rbv_reset_n = via_reset_n || power_off;
   wire [7:0] rbv_rdata;
   iici_rbv rbv (
-    .clk(clk), .clk_vid(clk_vid), .reset_n(rbv_reset_n), .c16_en(c16_en), .portrait(portrait),
+    .clk(clk), .clk_vid(clk_vid), .reset_n(rbv_reset_n), .c16_en(c16_en), .portrait(portrait), .rgb12(rgb12),
     .rbv_sel(rbv_sel), .vdac_sel(vdac_sel), .strobe(dev_strobe && c16_en), .addr(dev_addr[4:0]), .rw(dev_rw),
     .wdata(dev_wdata), .rdata(rbv_rdata),
     .scsi_irq(scsi_irq), .scsi_drq(scsi_drq), .asc_irq_n(asc_irq_n), .exp_irq_n(1'b1),

@@ -10,6 +10,7 @@
 #             (its body returns at once); "full" leaves it
 #   CYCLES    the bus-cycle limit (default 200000)
 #   PORTRAIT  1: the Portrait Display
+#   RGB12     1: the 12-inch RGB, 512 x 384
 #   SDRAM     1: the memory through rtl/iici_sdram.v and the chip model
 #   IIXX      1: the IIxx (unpaced, the MDU's FAST memory)
 # Exit status: 0 on "==== PASS".
@@ -46,7 +47,7 @@ done
   "$RTL/se30_adb_dev.v" "$RTL/se30_rtc.v" "$RTL/se30_asc.v" "$RTL/se30_ncr53c80.v" "$RTL/se30_scsi.v" "$RTL/se30_scc.v" \
   "$RTL/se30_scc_chan.v" ../machine/scsi_idle.v "$RTL/iici_sdram.v" ../sdram/sdram_model.v tb_iici_machine.v ${MEMW:+../iici_vid/mem_watch.v} > vlog.log 2>&1 || { cat vlog.log; exit 1; }
 T0=$(date +%s)
-"$MODELSIM/vsim.exe" -c -quiet ${VSIMARGS:-} -gPORTRAIT=${PORTRAIT:-0} -gXCARD=${XCARD:-0} -gSDRAM=${SDRAM:-0} -gIIXX=${IIXX:-0} +CYCLES=${CYCLES:-200000} -do "set StdArithNoWarnings 1; set NumericStdNoWarnings 1; run -all; quit -f" work.tb_iici_machine ${MEMW:+work.mem_watch} > run.log 2>&1
+"$MODELSIM/vsim.exe" -c -quiet ${VSIMARGS:-} -gPORTRAIT=${PORTRAIT:-0} -gRGB12=${RGB12:-0} -gXCARD=${XCARD:-0} -gSDRAM=${SDRAM:-0} -gIIXX=${IIXX:-0} +CYCLES=${CYCLES:-200000} -do "set StdArithNoWarnings 1; set NumericStdNoWarnings 1; run -all; quit -f" work.tb_iici_machine ${MEMW:+work.mem_watch} > run.log 2>&1
 T1=$(date +%s)
 grep -E '^# (---- |==== |FAIL |      )' run.log | sed 's/^# //'
 echo "---- ModelSim wall clock: $((T1 - T0)) s"

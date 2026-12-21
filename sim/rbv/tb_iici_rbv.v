@@ -13,7 +13,9 @@
 //      wait-for-VBL twice in a row                              S 6.2.10
 //   5. timing: 864 x 525 dots a frame, HS 64 dots, VS 3 lines, 640 x 480
 //      shown, 66.67 Hz; with PORTRAIT=1 832 x 918, HS 80, VS 3, 640 x
-//      870, 75.0 Hz - each from clk_vid = 57.28 MHz       Tables 12-5/6
+//      870, 75.0 Hz; with RGB12=1 (the 12-inch RGB, S 6.2.12 (c)) 640 x
+//      407, HS 32, VS 3, 512 x 384, 60.15 Hz - each from clk_vid
+//                                          Tables 12-5/6; LC 475 note 2-2
 //   6. the Bt478: write address, R G B, readback through the read
 //      address, the pixel mask
 //   7. pixels: a frame at 1 bpp and one at 8 bpp (the portrait: 4 bpp,
@@ -28,12 +30,14 @@
 `timescale 1ns/1ps
 
 module tb_iici_rbv;
-  parameter PORTRAIT = 0;              // run.sh runs both monitors
+  parameter PORTRAIT = 0;              // run.sh runs the three monitors
+  parameter RGB12 = 0;                 // the 12-inch RGB, 512 x 384 (with PORTRAIT 0)
   reg clk = 0, clk_vid = 0, reset_n = 0;
   always #10 clk = !clk;
-  always #8.729 clk_vid = !clk_vid;    // 57.28 MHz
-  localparam integer HT = PORTRAIT ? 832 : 864, VT = PORTRAIT ? 918 : 525, VV = PORTRAIT ? 870 : 480;
-  localparam integer HSW = PORTRAIT ? 80 : 64;
+  always #8.75 clk_vid = !clk_vid;     // 57.142857 MHz, the board's (pll_iici: 1200 / 21)
+  localparam integer HT = PORTRAIT ? 832 : RGB12 ? 640 : 864, VT = PORTRAIT ? 918 : RGB12 ? 407 : 525;
+  localparam integer VV = PORTRAIT ? 870 : RGB12 ? 384 : 480, HA = RGB12 ? 512 : 640;
+  localparam integer HSW = PORTRAIT ? 80 : RGB12 ? 32 : 64;
   reg [5:0] c16_acc = 0; reg c16_en = 0;      // 15.6672 MHz-ish: 5 in 16 (enough for the registers)
   always @(posedge clk) begin c16_acc <= c16_acc + 1; c16_en <= (c16_acc[1:0] == 0); end
 
@@ -52,7 +56,7 @@ module tb_iici_rbv;
   wire [15:0] under;
 
   iici_rbv rbv (
-    .clk(clk), .clk_vid(clk_vid), .reset_n(reset_n), .c16_en(c16_en), .portrait(PORTRAIT[0]),
+    .clk(clk), .clk_vid(clk_vid), .reset_n(reset_n), .c16_en(c16_en), .portrait(PORTRAIT[0]), .rgb12(RGB12[0]),
     .rbv_sel(rbv_sel), .vdac_sel(vdac_sel), .strobe(strobe), .addr(addr), .rw(rw), .wdata(wdata), .rdata(rdata),
     .scsi_irq(scsi_irq), .scsi_drq(scsi_drq), .asc_irq_n(asc_irq_n), .exp_irq_n(exp_irq_n),
     .slot_irq_n(slot_irq_n), .nb_tm(nb_tm), .irq_n(irq_n), .tick_n(tick_n),
@@ -118,7 +122,7 @@ module tb_iici_rbv;
     reg [31:0] l; integer bit0, bits;
     begin
       bits = 1 << depth_t;
-      l = fb[(y * 640 * bits + x * bits) / 32];
+      l = fb[(y * HA * bits + x * bits) / 32];
       bit0 = (x * bits) % 32;
       case (depth_t)
         0: expect_idx = {7'h7F, l[31 - bit0]};
@@ -189,8 +193,8 @@ module tb_iici_rbv;
 
     // 3: $10
     wr8(0, 5'h10, 8'h40); rd8(0, 5'h10);
-    check(q == (PORTRAIT ? 8'h48 : 8'h70), "$10: the sense read only (110 the 640 x 480 monitor, 001 the portrait), bit 6 as written");
-    wr8(0, 5'h10, 8'hFF); rd8(0, 5'h10); check(q == (PORTRAIT ? 8'hCB : 8'hF3), "$10: the sense bits ignore writes, bit 2 always reads 0");
+    check(q == (PORTRAIT ? 8'h48 : RGB12 ? 8'h50 : 8'h70), "$10: the sense read only (110 640 x 480, 001 portrait, 010 12-inch RGB), bit 6 as written");
+    wr8(0, 5'h10, 8'hFF); rd8(0, 5'h10); check(q == (PORTRAIT ? 8'hCB : RGB12 ? 8'hD3 : 8'hF3), "$10: the sense bits ignore writes, bit 2 always reads 0");
     rd8(0, 5'h02); check(q[6] == 1'b1, "VID.3ST: $02 bit 6 follows the SLOT0.IRQ* pin (not connected: high)");
     wr8(0, 5'h10, 8'h00);
 
@@ -247,15 +251,16 @@ module tb_iici_rbv;
       @(posedge clk_vid); @(posedge clk_vid); dots = frame_dots;   // ce to ce, vertical blanking's fall to the next
       $display("      %0d bpp: %0d dots a frame, %0d displayed, %0d wrong, %0d longs fetched, %0d underflows, HS %0d dots in all",
                1 << depth_t, dots, act, bad, fetched, under - n, hs_w);
-      check(dots == HT * VT, PORTRAIT ? "a frame is 832 x 918 dots" : "a frame is 864 x 525 dots");
-      check(act == 640 * VV, PORTRAIT ? "640 x 870 displayed" : "640 x 480 displayed");
+      check(dots == HT * VT, PORTRAIT ? "a frame is 832 x 918 dots" : RGB12 ? "a frame is 640 x 407 dots" : "a frame is 864 x 525 dots");
+      check(act == HA * VV, PORTRAIT ? "640 x 870 displayed" : RGB12 ? "512 x 384 displayed" : "640 x 480 displayed");
       check(bad == 0, "every dot is its CLUT entry");
       check(under == n, "the FIFO never ran dry");
-      check(hs_w == HSW * VT, PORTRAIT ? "HS is 80 dots a line" : "HS is 64 dots a line");
+      check(hs_w == HSW * VT, PORTRAIT ? "HS is 80 dots a line" : RGB12 ? "HS is 32 dots a line" : "HS is 64 dots a line");
       fr = 1.0e9 / (t1 - t0);
       if (depth_t == 0) begin
         $display("      %0.3f Hz", fr);
-        check(PORTRAIT ? (fr > 74.95 && fr < 75.05) : (fr > 66.6 && fr < 66.75), PORTRAIT ? "75.0 Hz" : "66.67 Hz");
+        check(PORTRAIT ? (fr > 74.75 && fr < 75.05) : RGB12 ? (fr > 60.10 && fr < 60.20) : (fr > 66.45 && fr < 66.75),
+              PORTRAIT ? "75.0 Hz (less clk_vid's 0.24 %)" : RGB12 ? "60.15 Hz" : "66.67 Hz (less clk_vid's 0.24 %)");
       end
     end
 
