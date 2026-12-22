@@ -190,6 +190,7 @@ module se30_swim #(
                                        //   unpaced CPU polls again inside 14 and took a nibble twice: the ROM reads each once)
 ) (
   input         clk,
+  input         iixx,                  // the IIxx (the IIci's Model option, static, set during reset): WR_LOCK 0, RD_CLR 1; 0 elsewhere
   input         c16_en,                // FCLK: C16M
   input         reset_n,
 
@@ -339,7 +340,7 @@ module se30_swim #(
         stall    <= {win[5:0], 1'b0} + 7'd4;                // two bit times plus four CLK
         clr_cnt  <= 0;                                      // a new byte: no clear pending for it
       end else begin
-        if (vread) clr_cnt <= RD_CLR;
+        if (vread) clr_cnt <= iixx ? 4'd1 : RD_CLR;
         else if (c16_en && clr_cnt != 0) begin
           clr_cnt <= clr_cnt - 1'b1;
           if (clr_cnt == 4'd1) rd_latch <= 8'h00;
@@ -387,7 +388,7 @@ module se30_swim #(
         else begin                                          // a cell boundary
           wcnt <= wcell;
           if (wbits == 0) begin                             // a load, and its byte's MSB
-            wload <= 1; wlock <= WR_LOCK; wempty <= 1; wbits <= 3'd7;
+            wload <= 1; wlock <= iixx ? 4'd0 : WR_LOCK; wempty <= 1; wbits <= 3'd7;
             if (wempty) begin unr_n <= 0; wsr <= 8'h00; wsr_last <= 8'h00; end
             else begin
               wsr <= {wbuf[6:0], 1'b0}; wsr_last <= wbuf;

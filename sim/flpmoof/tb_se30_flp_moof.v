@@ -71,7 +71,7 @@ module tb_se30_flp_moof;
   wire valid, track_bit, trk_we, trk_wbit, trk_side, sense;
   wire [17:0] addr, moof_cells, revolution;
   se30_swim swim (
-    .clk(clk), .c16_en(fclk), .reset_n(reset_n), .sel(use_swim),
+    .clk(clk), .iixx(1'b0), .c16_en(fclk), .reset_n(reset_n), .sel(use_swim),
     .strobe(swim_strobe), .rs(swim_rs), .wdata(swim_wdata), .rdata(swim_rdata),
     .ph_out(swim_ph), .ph_oe(swim_oe), .ph_in(swim_pins), .sense(sense),
     .enbl1_n(swim_en_n), .wrreq_n(swim_req_n), .wrdata(swim_data)

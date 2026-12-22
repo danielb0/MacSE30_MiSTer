@@ -125,6 +125,13 @@ set_false_path -hold -from [get_keepers {*|tg68k:cpu|altsyncram:g_xc.xc_d*}] -to
 # only.  The first build with the cache card left kb_dout -> q_wdata 0.14-0.32 ns short.
 set_false_path -hold -from [get_registers {*|tg68k:cpu|kb_*}] -to [get_registers {*|iici_mdu:mdu|q_*}]
 
+# the Model option's register iixx_on (MacIIci.sv) -> everything it switches (the CPU's pace, the MDU's FAST
+# memory, the 68882's times, the SWIM's races): no timing relationship.  It loads only while machine_reset_n
+# holds the machine in reset (Reset & Apply), and its receivers are still in reset for clocks after it settles;
+# it never moves while the machine runs.  Without this its muxes would take margin from the MDU's and the
+# APU's tightest paths for an edge that never happens.  (*: the fitter's duplicates.)
+set_false_path -from [get_registers {*|iixx_on*}]
+
 set SDRAM_OUT [get_ports {SDRAM_A[*] SDRAM_BA[*] SDRAM_DQ[*] SDRAM_DQMH SDRAM_DQML SDRAM_nCAS SDRAM_nRAS SDRAM_nWE SDRAM_nCS SDRAM_CKE}]
 set_output_delay -clock sdram_clk -max  2.0 $SDRAM_OUT
 set_output_delay -clock sdram_clk -min -0.8 $SDRAM_OUT

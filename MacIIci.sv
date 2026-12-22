@@ -65,8 +65,10 @@ assign BUTTONS   = 0;
 // The monitor (THE PORTRAIT DISPLAY): latched at reset, as the ROM reads the
 // sense lines once.  Its rotation (for a monitor on its side) is the
 // display's alone and takes effect at once.
-// THE IIxx (MacIIxx.qsf defines IIXX): this top with every speed restraint off -
-// the CPU unpaced and the MDU's FAST memory (iici_mdu.v); its home is MACIIXX.
+// THE IIxx (the Model option; MacIIxx.qsf's IIXX makes it the only model):
+// the IIci with every speed restraint off - the CPU unpaced, the MDU's FAST
+// memory (iici_mdu.v), the 68882 without its clock padding and the SWIM's
+// IIxx races (se30_swim.v).  Latched at reset, like the monitor.
 `ifdef IIXX
 localparam IIXX = 1;
 `else
@@ -87,6 +89,7 @@ localparam CONF_STR = {
 	"-;",
 	"SC5,NVR,Mount PRAM;",
 	"-;",
+	"O[20],Model,IIci,IIxx;",
 	"O[19:18],Monitor,640x480 RGB,Portrait 640x870,512x384 RGB;",
 	"D2O[16:15],Portrait rotated,No,Clockwise,Anticlockwise;",
 	"O[2:1],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
@@ -97,7 +100,7 @@ localparam CONF_STR = {
 	"O[7:6],Mouse speed,Normal,/2,/4,/8;",
 	"O[5],Power switch,Normal,Locked on;",
 	"-;",
-	"R[0],Reset & Apply Memory, Monitor, Cache;",
+	"R[0],Reset & Apply Memory, Monitor, Cache, Model;",
 	"R[3],Wipe PRAM (erases settings!);",
 	"-;",
 	"R[17],Interrupt (NMI / MacsBug);",
@@ -265,15 +268,18 @@ wire        big = sdram_sz[15] && (sdram_sz[1:0] >= 2'd2);   // a 64 or 128 MB m
 // The Monitor (backlog item 8, 2026-12-21): bits 19:18, 0 = 640 x 480, 1 = Portrait, 2 = the 12-inch RGB
 // (512 x 384); 3 is no choice (640 x 480).  It was bit 12 (two monitors): a saved Portrait choice
 // reads 640 x 480 once and is chosen again.
+// The Model (backlog item 10, 2026-12-22): bit 20, 0 = the IIci, 1 = the IIxx.
 wire  [1:0] mon_osd = (status[19:18] == 2'd3) ? 2'd0 : status[19:18];
 assign      menumask = {13'd0, mon_osd != 2'd1, big, !big};   // bit 2: no Portrait chosen - rotation greyed out
 reg   [1:0] bank_a = 2'd3, bank_b = 2'd0;
 reg         portrait = 0;
 reg         rgb12 = 0;
+reg         iixx_on = IIXX;                 // the IIxx (the Model option): static, false-pathed (MacIIci.sdc)
 reg   [1:0] cache_card = 0;                 // the RAM cache card: 0 none, 1 = 32 KB, 2 = 128 KB (fitted with the power off)
 always @(posedge clk_sys) if (!machine_reset_n) begin
 	portrait <= (mon_osd == 2'd1);
 	rgb12 <= (mon_osd == 2'd2);
+	iixx_on <= IIXX || status[20];
 	cache_card <= (status[14:13] == 2'd3) ? 2'd0 : status[14:13];
 	case ((!big && status[11]) ? 2'd0 : status[11:10])
 		2'd0: begin bank_a <= 2'd3; bank_b <= 2'd0; end
@@ -476,7 +482,7 @@ wire  [7:0] vid_r, vid_g, vid_b;
 
 se30_mouse_speed mouse_speed (.clk(clk_sys), .speed(status[7:6]), .ps2_in(ps2_mouse), .ps2_out(ps2_mouse_s));
 
-iici_machine #(.IIXX(IIXX)) machine
+iici_machine machine
 (
 	.clk(clk_sys), .clk_k(clk_k), .clk_vid(clk_vid), .portrait(portrait), .rgb12(rgb12), .phi1(phi1), .phi2(phi2),
 	.reset_n(machine_reset_n), .bank_a(bank_a), .bank_b(bank_b), .cache_card(cache_card),
@@ -485,7 +491,7 @@ iici_machine #(.IIXX(IIXX)) machine
 	.v_req(v_req), .v_addr(v_addr), .v_rdata(v_rdata), .v_ack(v_ack),
 	.ce_pix(ce_pix), .vid_r(vid_r), .vid_g(vid_g), .vid_b(vid_b),
 	.hsync_n(hsync_n), .vsync_n(vsync_n), .hblank(hblank), .vblank(vblank), .poweroff_req(poweroff_req), .power_off(pwr_off),
-	.nmi_n(!status[17]), .pace_en(!IIXX),
+	.nmi_n(!status[17]), .pace_en(!iixx_on), .iixx(iixx_on),
 	.ps2_key(ps2_key), .ps2_mouse(ps2_mouse_s), .timestamp(TIMESTAMP),
 	.pram_h_we(pram_h_we), .pram_h_addr(pram_h_addr), .pram_h_wdata(pram_h_wdata), .pram_h_raddr(pram_h_raddr),
 	.pram_h_rdata(pram_h_rdata), .pram_wr(pram_wr),

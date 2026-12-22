@@ -40,8 +40,7 @@
 module iici_machine #(
   parameter FPU_UCODE = "rtl/fpu/ucode/",
   parameter CDROM_EN  = 1,
-  parameter ROM_AW    = 17,                  // 512 KB
-  parameter IIXX      = 0                    // 1: the IIxx - unpaced, the MDU's FAST memory (MacIIxx.qsf)
+  parameter ROM_AW    = 17                   // 512 KB
 ) (
   input         clk,
   input         clk_k,
@@ -86,6 +85,8 @@ module iici_machine #(
 
   input         nmi_n,                 // the interrupt button, low while pressed
   input         pace_en,
+  input         iixx,                  // the IIxx (the Model option, latched at reset by the top; with pace_en 0): the MDU's
+                                       //   FAST memory, the 68882 without its clock padding, the SWIM's IIxx races
 
   input  [10:0] ps2_key,
   input  [24:0] ps2_mouse,
@@ -213,8 +214,8 @@ module iici_machine #(
   wire        vid_req, vid_frame, vid_ld, asc_irq_n;
   wire [31:0] vid_data;
 
-  iici_mdu #(.ROM_AW(ROM_AW), .FAST(IIXX), .REC(IIXX ? 0 : 1), .VB(IIXX ? 1 : 20)) mdu (
-    .clk(clk), .cpu_en(phi2), .reset_n(reset_n), .c16_en(c16_en),
+  iici_mdu #(.ROM_AW(ROM_AW)) mdu (
+    .clk(clk), .fast(iixx), .cpu_en(phi2), .reset_n(reset_n), .c16_en(c16_en),
     .cpu_addr(cpu_addr), .ecs(ecs), .cpu_as_n(cpu_as_n), .cpu_rw_n(cpu_rw_n), .cpu_fc(cpu_fc), .cpu_siz(cpu_siz),
     .cpu_dout(cpu_dout), .cpu_din(cpu_din), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n),
     .cbreq(cbreq), .cback(cback),
@@ -239,9 +240,9 @@ module iici_machine #(
     .NSEL_HEX({FPU_UCODE, "ucode.nsel.hex"}),
     .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}), .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"}),
     .SHORTP(1),                               // the APU's short paths (se30_fpu_apu.v; 25 MHz)
-    .FAST(IIXX)                               // the IIxx: no 68882 clock padding
+    .FAST(0)                                  // (the IIxx's: the fast input)
   ) fpu (
-    .clk(clk), .ce(phi2), .reset(!(reset_n && reset_out_n)),
+    .clk(clk), .ce(phi2), .reset(!(reset_n && reset_out_n)), .fast(iixx),   // the IIxx: no 68882 clock padding
     .cs(fpu_sel), .rw(cpu_rw_n), .a(cpu_addr[4:0]), .din(cpu_dout), .dout(fpu_rdata),
     .dsack_n(fpu_dsack_n),
     .dbg_exop(), .dbg_clocks(), .dbg_err(), .dbg_state(), .dbg_busy());
@@ -337,8 +338,8 @@ module iici_machine #(
   wire  [3:0] swim_ph, swim_ph_oe;
   wire        enbl1_n, enbl2_n, fdhd_sense, swim_wrdata, swim_wrreq_n;
   wire  [3:0] swim_ph_pin = (swim_ph_oe & swim_ph) | ~swim_ph_oe;
-  se30_swim #(.RD_CLR(IIXX ? 1 : 14), .WR_LOCK(IIXX ? 0 : 9)) swim (
-    .clk(clk), .c16_en(c16_en), .reset_n(via_reset_n),
+  se30_swim swim (
+    .clk(clk), .iixx(iixx), .c16_en(c16_en), .reset_n(via_reset_n),
     .sel(swim_sel), .strobe(dev_strobe), .rs(dev_addr[12:9]), .wdata(dev_wdata), .rdata(swim_rdata),
     .ph_out(swim_ph), .ph_oe(swim_ph_oe), .ph_in(swim_ph_pin),
     .enbl1_n(enbl1_n), .enbl2_n(enbl2_n), .sense(fdhd_sense),

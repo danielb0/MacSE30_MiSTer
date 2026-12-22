@@ -73,9 +73,10 @@ module iici_mdu #(
   parameter REC     = 1,               // CPU clocks after a RAM write's end in which its bank adds a clock (S Figures 15-16: back to back only)
   parameter REF     = 5,               // CPU clocks a refresh holds the RAM
   parameter VB      = 20,              // CPU clocks a video burst holds bank A (5 + 7 x 2 + 1)
-  parameter FAST    = 0                // 1: the IIxx (MacIIxx.qsf IIXX): each RAM/ROM termination as soon as its data is in, burst beats every clock
+  parameter FAST    = 0                // 1: the IIxx always (else the fast input): each RAM/ROM termination as soon as its data is in, burst beats every clock
 ) (
   input         clk,
+  input         fast,                  // the IIxx at run time (the IIci's Model option, latched at reset): as FAST, with REC 0 and VB 1
   input         cpu_en,                // one clk per CPU clock
   input         reset_n,               // power-on reset (the overlay's)
   output reg    c16_en,                // 15.6672 MHz average
@@ -268,7 +269,8 @@ module iici_mdu #(
   wire held      = d_ram && ((ref_run != 0) || ref_go ||
                              (!bank && ((v_hold != 0) || v_start)));   // a RAM cycle waits out a refresh; bank A a video burst
   wire rec_hit   = d_ram && (bank ? (rec_b != 0) : (rec_a != 0));
-  wire [3:0] due0 = FAST ? 4'd1 : d_rom ? 4'd2 : (cpu_rw_n ? 4'd2 : 4'd1);   // 5 / 4 clocks: L - 3 (FAST: the data's own time)
+  wire       fx   = FAST || fast;      // (static)
+  wire [3:0] due0 = fx ? 4'd1 : d_rom ? 4'd2 : (cpu_rw_n ? 4'd2 : 4'd1);   // 5 / 4 clocks: L - 3 (FAST: the data's own time)
 
   // the longs in, counting the one arriving on this clk (taken straight
   // off the port: the SDRAM's 100 ns are to the termination's clock)
@@ -342,7 +344,7 @@ module iici_mdu #(
         if (rec_a != 0) rec_a <= rec_a - 1'b1;
         if (rec_b != 0) rec_b <= rec_b - 1'b1;
         if (v_hold != 0) v_hold <= v_hold - 1'b1;
-        else if (v_start) begin v_pend <= 0; v_hold <= VB - 1; v_req <= 1; v_base <= v_ptr; v_ptr <= v_ptr + 22'd8; end
+        else if (v_start) begin v_pend <= 0; v_hold <= fx ? 5'd0 : VB - 1; v_req <= 1; v_base <= v_ptr; v_ptr <= v_ptr + 22'd8; end
         if (ref_run != 0) ref_run <= ref_run - 1'b1;
         else if (ref_go) begin ref_pend <= 0; ref_run <= REF - 1; m_refresh <= 1; end
         m_live <= 0;
@@ -357,7 +359,7 @@ module iici_mdu #(
         end else if (cpu_as_n || as_hi_c) begin
           // the cycle is over: a RAM write starts its bank's recovery
           m_act <= 0; m_done <= 0; b_on <= 0; m_brst <= 0; m_ram_a <= 0;
-          if (m_wr_end) begin if (m_bank) rec_b <= REC; else rec_a <= REC; end
+          if (m_wr_end) begin if (m_bank) rec_b <= fx ? 3'd0 : REC; else rec_a <= fx ? 3'd0 : REC; end
           m_wr_end <= 0;
         end else begin
           if (m_cnt != 4'hF) m_cnt <= m_cnt + 1'b1;
@@ -374,7 +376,7 @@ module iici_mdu #(
             end
           end else if (m_brst && m_used != 3'd4) begin
             // the fill beats: DSACK* for one clock in every two (FAST: every clock the data is in)
-            if (b_on && !FAST) b_on <= 0;
+            if (b_on && !fx) b_on <= 0;
             else if (m_have > m_used) begin
               b_on <= 1; m_din <= m_next; m_used <= m_used + 1'b1;
             end else begin b_on <= 0; late <= late + 1'b1; end

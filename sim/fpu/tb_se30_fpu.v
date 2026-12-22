@@ -59,6 +59,7 @@
 
 module tb_se30_fpu;
   parameter FAST = 0;                  // the IIxx's FPU (run.sh FAST=1): results checked, the 68882's clocks not
+  parameter FASTIN = 0;                // run.sh FASTIN=1: the same through the fast input (the IIci's Model option)
   integer sum_got = 0, sum_want = 0;   // FAST: the vectors' APU clocks, ours against the 68882's
   `include "se30_fpu_fn.vh"
 
@@ -85,7 +86,7 @@ module tb_se30_fpu;
     .NSEL_HEX("../../rtl/fpu/ucode/ucode.nsel.hex"),
     .CVT_HEX("../../rtl/fpu/ucode/ucode.cvt.hex"), .CVSEL_HEX("../../rtl/fpu/ucode/ucode.cvsel.hex"), .TADJ_HEX("../../rtl/fpu/ucode/ucode.tadj.hex")
   ) dut (
-    .clk(clk), .ce(ce), .reset(reset),
+    .clk(clk), .fast(FASTIN[0]), .ce(ce), .reset(reset),
     .cs(cs), .rw(rw), .a(a), .din(din), .dout(dout), .dsack_n(dsack_n),
     .dbg_exop(dbg_exop), .dbg_clocks(dbg_clocks), .dbg_err(dbg_err), .dbg_state(dbg_state));
 
@@ -613,7 +614,7 @@ module tb_se30_fpu;
       check(rd[31:16] == 16'h1FD4, "FRESTORE busy: the word reads back");
       cp_cond(6'd0);
       check(prims[0] == 16'h8900 && last_prim == 16'h0800, "the FSIN resumes: $8900, then $0800");
-      check(FAST || dbg_clocks == want_clk, "... in the same clocks");
+      check(FAST || FASTIN || dbg_clocks == want_clk, "... in the same clocks");
       fp0_out;
       check(got == want_sin, "... with the same result");
       // an abandoned save: a new instruction lets the stopped APU go on
@@ -1475,7 +1476,7 @@ module tb_se30_fpu;
             // the clocks: the simulator's, or at most them where a save
             // waited for the end (it cuts END's padding short)
             if (ran) begin sum_got = sum_got + g_clocks; sum_want = sum_want + v_clocks; end
-            clk_bad = !FAST && ran && ((det_done && det_fmt == 16'h1F38 && det_ca > 0) ? (g_clocks > v_clocks)
+            clk_bad = !(FAST || FASTIN) && ran && ((det_done && det_fmt == 16'h1F38 && det_ca > 0) ? (g_clocks > v_clocks)
                                                                              : (g_clocks !== v_clocks));
             if (clk_bad) nclk = nclk + 1;
             if (det_done)

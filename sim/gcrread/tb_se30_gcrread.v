@@ -199,7 +199,7 @@ module tb_se30_gcrread;
 
   wire swim_wrdata, swim_wrreq_n;                      // the write lines, to both drives (plan 5.15)
   se30_swim swim (
-    .clk(clk), .c16_en(phi1), .reset_n(reset_n),
+    .clk(clk), .iixx(1'b0), .c16_en(phi1), .reset_n(reset_n),
     .sel(swim_sel), .strobe(dev_strobe), .rs(dev_addr[12:9]), .wdata(dev_wdata), .rdata(swim_rdata),
     .ph_out(swim_ph), .ph_oe(swim_ph_oe), .ph_in(swim_ph_pin),
     .enbl1_n(enbl1_n), .enbl2_n(enbl2_n), .sense(swim_sense),

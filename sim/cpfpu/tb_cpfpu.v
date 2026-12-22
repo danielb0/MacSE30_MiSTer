@@ -115,7 +115,7 @@ module tb_cpfpu;
     .NSEL_HEX("../../rtl/fpu/ucode/ucode.nsel.hex"),
     .CVT_HEX("../../rtl/fpu/ucode/ucode.cvt.hex"), .CVSEL_HEX("../../rtl/fpu/ucode/ucode.cvsel.hex"), .TADJ_HEX("../../rtl/fpu/ucode/ucode.tadj.hex")
   ) fpu (
-    .clk(clk), .ce(phi1), .reset(!(reset_n && reset_out_n)),
+    .clk(clk), .fast(1'b0), .ce(phi1), .reset(!(reset_n && reset_out_n)),
     .cs(fpu_sel), .rw(cpu_rw_n), .a(cpu_addr[4:0]), .din(cpu_dout), .dout(fpu_q),
     .dsack_n(fpu_dsack_n), .dbg_exop(), .dbg_clocks(), .dbg_err(), .dbg_state());
 

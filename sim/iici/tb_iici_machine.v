@@ -192,13 +192,13 @@ module tb_iici_machine;
   wire [63:0] regs;
   wire [15:0] late;
 
-  iici_machine #(.FPU_UCODE("../../rtl/fpu/ucode/"), .IIXX(IIXX)) machine (
+  iici_machine #(.FPU_UCODE("../../rtl/fpu/ucode/")) machine (
     .clk(clk_sys), .clk_k(clk_k), .clk_vid(clk_vid), .portrait(PORTRAIT[0]), .rgb12(RGB12[0]), .phi1(phi1), .phi2(phi2), .reset_n(reset_n), .bank_a(2'd2), .bank_b(2'd2), .cache_card(XCARD[1:0]),
     .mem_req(mem_req), .mem_we(mem_we), .mem_burst(mem_burst), .mem_addr(mem_addr), .mem_be(mem_be),
     .mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_ack(mem_ack), .mem_soon(SDRAM ? s_msoon : 1'b0), .mem_refresh(mem_refresh),
     .v_req(v_req), .v_addr(v_addr), .v_rdata(v_rdata), .v_ack(v_ack),
     .ce_pix(ce_pix), .vid_r(), .vid_g(), .vid_b(), .hsync_n(hsync_n), .vsync_n(vsync_n), .hblank(), .vblank(), .poweroff_req(), .power_off(1'b0),
-    .nmi_n(nmi_tb_n), .pace_en(!IIXX),
+    .nmi_n(nmi_tb_n), .pace_en(!IIXX), .iixx(IIXX[0]),
     .ps2_key(11'd0), .ps2_mouse(25'd0), .timestamp(33'd0),
     .pram_h_we(1'b0), .pram_h_addr(8'd0), .pram_h_wdata(8'd0), .pram_h_raddr(8'd0), .pram_h_rdata(), .pram_wr(),
     .adb_pm_we(1'b0), .adb_pm_waddr(9'd0), .adb_pm_wdata(12'd0),

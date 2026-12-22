@@ -69,7 +69,7 @@ module tb_se30_mfmread;
   wire       sense;
 
   se30_swim swim (
-    .clk(clk), .c16_en(1'b1), .reset_n(reset_n),
+    .clk(clk), .iixx(1'b0), .c16_en(1'b1), .reset_n(reset_n),
     .sel(sel), .strobe(strobe), .rs(rs), .wdata(wdata), .rdata(rdata),
     .ph_out(ph_out), .ph_oe(ph_oe), .ph_in(ph_pin),
     .enbl1_n(enbl1_n), .enbl2_n(enbl2_n), .sense(sense),

@@ -29005,8 +29005,35 @@ phi1) needs clk_sys = 50 MHz, 20 ns.
   (S 6.3.2: 8-bit 13-inch and 4-bit portrait only). OSD: Monitor moved
   from O[12] (two choices) to O[19:18] (640x480 / Portrait / 512x384); a
   saved Portrait choice comes up as 640x480 once. Benches: sim/rbv three
-  monitors (run_rgb12.log), sim/iici RGB12=1. NOT YET: the board (the ROM
-  driver's Open with sense 010 - only the board shows it).
+  monitors (run_rgb12.log), sim/iici RGB12=1. BOARD PASS 2026-12-22
+  (Daniel: "512x384 works on the IIci", "All modes work correctly at
+  512x384"; 640x480 and Portrait unchanged).
+- *THE IIxx AS THE IIci's MODEL OPTION (backlog item 10, 2026-12-22; Daniel:
+  "Please proceed with item 10").* Every IIxx difference was a build-time
+  parameter on the IIci's own clock and ROM; each is now also a run-time
+  input from one register, MacIIci.sv's iixx_on, loaded while
+  machine_reset_n holds the machine (status bit 20, "O[20],Model,IIci,IIxx";
+  Reset & Apply, like the monitor; default IIci). It drives: tg68k's pace_en
+  (0 = unpaced); iici_mdu's fast (as FAST: the data's own termination,
+  burst beats every clock, REC 0, VB 1); se30_fpu's and se30_fpu_apu's fast
+  (as FAST: no 68882 clock padding); se30_swim's iixx (RD_CLR 1, WR_LOCK 0:
+  the unpaced CPU's floppy races). The parameters stay (FAST etc. default 0);
+  the SE/30 and IIcx tie the inputs to 0, so their logic folds back to what
+  it was. MacIIci.sdc false-paths iixx_on (it never moves while the machine
+  runs; its receivers are in reset for 65,535 clocks after it settles).
+  The SWIM's input is named iixx, not fast: se30_swim already has a fast
+  (the IWM mode bit) - ModelSim refused the clash, iverilog took the old
+  wire silently (4 swim checks failed until the rename). The tg68k.v
+  cr_rw / KCLK question (backlog item 10) is closed: the iixx branch's
+  d79b8b7 came from the iici branch and is in every build; tg68k.v has
+  no IIxx-only change. MacIIxx.qsf still builds the IIxx alone (IIXX
+  forces iixx_on 1). Benches (2026-12-22): sim/iici IIXX=0 PASS 15, IIXX=1
+  (the input, no parameter left) PASS 12 (3462 late of 11210 memory cycles;
+  the three documented-length checks skipped as before); sim/fpu (new
+  FASTIN) FASTIN=1 PASS 19836 vectors, APU clocks 7,195,171 against the
+  68882's 8,742,312; fast input 0 PASS with 8,742,312 and the same end time
+  as 2026-12-19 (unchanged); sim/mdu PASS 84; sim/swim PASS 209;
+  sim/machine (SE/30) PASS 21; sim/mfmread PASS 22; sim/gcrwrite PASS 9.
 - *THE PORTRAIT DISPLAY (2026-11-13; Daniel: "Please add it now. It would
   be a nice differentiator from the IIcx. We should have it in the first
   release." - this supersedes his "640 x 480 only at this stage").* The

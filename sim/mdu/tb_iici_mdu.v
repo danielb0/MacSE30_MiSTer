@@ -70,7 +70,7 @@ module tb_iici_mdu;
   wire        overlay;
 
   iici_mdu mdu (
-    .clk(clk), .cpu_en(phi2), .reset_n(reset_n), .c16_en(c16_en),
+    .clk(clk), .fast(1'b0), .cpu_en(phi2), .reset_n(reset_n), .c16_en(c16_en),
     .cpu_addr(a), .ecs(ecs), .cpu_as_n(as_n), .cpu_rw_n(rw_n), .cpu_fc(fc), .cpu_siz(siz), .cpu_dout(dout),
     .cpu_din(din), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n), .cbreq(cbreq), .cback(cback),
     .bank_a(bank_a), .bank_b(bank_b),

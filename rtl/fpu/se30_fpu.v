@@ -160,11 +160,13 @@ module se30_fpu #(
   parameter CVSEL_HEX = "ucode.cvsel.hex",  // ... which of them an entry uses
   parameter SHORTP    = 0,                  // 1: the APU's short paths (se30_fpu_apu.v; the IIci and IIxx)
   parameter FAST      = 0,                  // 1: the IIxx - no 68882 times: the APU's waits and pad, the CU's moves, conversions and holds
+                                            //   (or the fast input: the IIci's Model option, latched at reset)
   parameter TADJ_HEX  = "ucode.tadj.hex"    // the APU's clocks' adjustment (8.9.7)
 ) (
   input             clk,
   input             ce,            // C16M: the FPU clock's rising edge is the clk edge with ce
   input             reset,
+  input             fast,          // the IIxx at run time (as FAST; static, set during reset; 0 on the SE/30 and IIcx)
 
   input             cs,
   input             rw,
@@ -184,6 +186,7 @@ module se30_fpu #(
   `include "se30_fpu_fn.vh"
 
   localparam [79:0] FP_NAN = 80'h7FFF_FFFFFFFFFFFFFFFF;
+  wire              fx = FAST || fast;   // the IIxx's times (static)
   localparam [2:0]  TZERO  = `TAG_ZERO;
 
   // -- the APU and the register file's port B (the CU's) ----------------------
@@ -256,7 +259,7 @@ module se30_fpu #(
 
   se30_fpu_apu #(.UROM_HEX(UROM_HEX), .NROM_HEX(NROM_HEX), .ENTRY_HEX(ENTRY_HEX),
                  .KROM_HEX(KROM_HEX), .NSEL_HEX(NSEL_HEX), .TADJ_HEX(TADJ_HEX), .FAST(FAST), .SHORTP(SHORTP)) apu (
-    .clk(clk), .reset(reset), .ce(ce),
+    .clk(clk), .reset(reset), .ce(ce), .fast(fx),
     .start(apu_start), .abort(apu_abort), .entry_idx(apu_idx), .cmd(acmd),
     .cu_word(zero_src ? 86'd0 : u_word), .cu_tag(zero_src ? TZERO : u_tag),
     .cu_snan(zero_src ? 1'b0 : u_snan), .cu_den(zero_src ? 1'b0 : u_den),
@@ -601,19 +604,19 @@ module se30_fpu #(
   // figures are 2 below the dyadic ones, the 68882's heads are not; an
   // integer's hold for a monadic operation (cv_intm) 6 more
   localparam signed [9:0] K_MONO = 10'sd2, K_INTM = 10'sd2;
-  localparam [8:0] INT_PRE = FAST ? 9'd0 : 9'd6;  // an integer's CU time before the hand-off (its head: 21)
+  wire       [8:0] INT_PRE = fx ? 9'd0 : 9'd6;  // an integer's CU time before the hand-off (its head: 21)
   // a packed source's hold from the APU's start (Table 8-3: every P row's
   // total is H + T + 69 - the integers' H + T + 19 - the MPU held while the
   // APU converts, as 8.6.14 item 22 rules for the integers).  Calibrated:
   // with it the typical operand's tail and total are the table's (the head
   // is 9 against 13: the dialog before the wait for both units)
-  localparam [8:0] P_HOLD = FAST ? 9'd0 : 9'd54;
-  localparam [3:0] D_REG = FAST ? 4'd0 : 4'd4;   // a register source's hand-off (Table 8-3: total = H + T + 4)
-  localparam [3:0] D_MEM = FAST ? 4'd0 : 4'd1;   // an S, D or X source's (total = H + T + 1)
+  wire       [8:0] P_HOLD = fx ? 9'd0 : 9'd54;
+  wire       [3:0] D_REG = fx ? 4'd0 : 4'd4;   // a register source's hand-off (Table 8-3: total = H + T + 4)
+  wire       [3:0] D_MEM = fx ? 4'd0 : 4'd1;   // an S, D or X source's (total = H + T + 1)
   // the CU's own moves' times (Table 8-3: FMOVE to FPn 21/34/40/46, to
   // memory 38/44/50), counted from the operand's arrival - the CU busy
-  localparam [7:0] M_RR = FAST ? 8'd0 : 8'd11, M_S = FAST ? 8'd0 : 8'd19, M_D = FAST ? 8'd0 : 8'd21, M_X = FAST ? 8'd0 : 8'd23,
-                   MO_S = FAST ? 8'd0 : 8'd19, MO_D = FAST ? 8'd0 : 8'd21, MO_X = FAST ? 8'd0 : 8'd23;
+  wire       [7:0] M_RR = fx ? 8'd0 : 8'd11, M_S = fx ? 8'd0 : 8'd19, M_D = fx ? 8'd0 : 8'd21, M_X = fx ? 8'd0 : 8'd23,
+                   MO_S = fx ? 8'd0 : 8'd19, MO_D = fx ? 8'd0 : 8'd21, MO_X = fx ? 8'd0 : 8'd23;
   function [7:0] m_in;  input [2:0] f; m_in  = (f == 3'd1) ? M_S  : (f == 3'd5) ? M_D  : M_X;  endfunction
   function [7:0] m_out; input [2:0] f; m_out = (f == 3'd1) ? MO_S : (f == 3'd5) ? MO_D : MO_X; endfunction
   function signed [9:0] cvk;
@@ -1001,7 +1004,7 @@ module se30_fpu #(
                 end
           4'd8: cv_st <= 4'd10;                                 // (cvt_q follows the tags)
           4'd10: begin                                          // Table 8-13's time and the format's rest
-                  cv_T <= (FAST || $signed({2'b00, cvt_q}) + cvk(cu_cmd, cvsel_q[3:0]) < 0) ? 8'd0
+                  cv_T <= (fx || $signed({2'b00, cvt_q}) + cvk(cu_cmd, cvsel_q[3:0]) < 0) ? 8'd0
                         : cvt_q + cvk(cu_cmd, cvsel_q[3:0]);
                   cv_st <= 4'd9;
                 end

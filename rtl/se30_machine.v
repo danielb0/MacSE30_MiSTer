@@ -351,7 +351,7 @@ module se30_machine #(
     .NSEL_HEX({FPU_UCODE, "ucode.nsel.hex"}),
     .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}), .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"})
   ) fpu (
-    .clk(clk), .ce(c16_en), .reset(!(reset_n && reset_out_n)),
+    .clk(clk), .ce(c16_en), .reset(!(reset_n && reset_out_n)), .fast(1'b0),
     .cs(fpu_sel), .rw(cpu_rw_n), .a(cpu_addr[4:0]), .din(cpu_dout), .dout(fpu_rdata),
     .dsack_n(fpu_dsack_n),
     .dbg_exop(), .dbg_clocks(), .dbg_err(), .dbg_state(), .dbg_busy(dbg_fpu));
@@ -511,7 +511,7 @@ module se30_machine #(
   assign dbg_swim = {swim_dbg, fdhd_dbg};
 
   se30_swim swim (
-    .clk(clk), .c16_en(c16_en), .reset_n(via_reset_n),
+    .clk(clk), .iixx(1'b0), .c16_en(c16_en), .reset_n(via_reset_n),
     .sel(swim_sel), .strobe(dev_strobe), .rs(dev_addr[12:9]), .wdata(dev_wdata), .rdata(swim_rdata),
     .ph_out(swim_ph), .ph_oe(swim_ph_oe), .ph_in(swim_ph_pin),
     .enbl1_n(enbl1_n), .enbl2_n(enbl2_n), .sense(swim_sense),

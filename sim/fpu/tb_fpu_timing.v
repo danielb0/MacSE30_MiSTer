@@ -55,7 +55,7 @@ module tb_fpu_timing;
     .NSEL_HEX("../../rtl/fpu/ucode/ucode.nsel.hex"),
     .CVT_HEX("../../rtl/fpu/ucode/ucode.cvt.hex"), .CVSEL_HEX("../../rtl/fpu/ucode/ucode.cvsel.hex"), .TADJ_HEX("../../rtl/fpu/ucode/ucode.tadj.hex")
   ) dut (
-    .clk(clk), .ce(ce), .reset(reset),
+    .clk(clk), .fast(1'b0), .ce(ce), .reset(reset),
     .cs(cs), .rw(rw), .a(a), .din(din), .dout(dout), .dsack_n(dsack_n),
     .dbg_exop(dbg_exop), .dbg_clocks(dbg_clocks), .dbg_err(dbg_err), .dbg_state(dbg_state));
 
