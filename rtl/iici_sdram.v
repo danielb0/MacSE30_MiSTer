@@ -400,6 +400,15 @@ module iici_sdram #(
   // which column each READ names: the CPU's burst wraps in its line
   wire [1:0] ent_n = a_ent + a_n[1:0];
   wire [9:0] col_n = {a_col[9:3], ent_n, 1'b0};
+  // ... and the next READ's address and whether one is due, registered at the ACTIVE and at each READ (the
+  // READs are two clocks apart; build rc1: a_n -> the column's adder -> sd_addr -0.07 ns at slow 100C)
+  reg [12:0] rd_addr;
+  reg        rd_more;
+  // synthesis translate_off
+  always @(posedge clk) if (reset_n && state == S_RD && (rd_more !== (a_n < a_len) ||
+                            (rd_more && rd_addr !== {2'b00, (a_n == a_len - 1'b1), col_n})))
+    $display("==== RDA FAIL: the READ's registered address or due flag differs, %0t", $time);
+  // synthesis translate_on
 
   assign ready = (state != S_INIT) && (state != S_TRAIN);
 
@@ -418,6 +427,7 @@ module iici_sdram #(
       mb_in <= 0; mb_out <= 0; vb_in <= 0; vb_out <= 0; m_hold <= 0; v_hold <= 0; m_wack <= 0;
       v_run <= 0; v_bank <= 0; v_colb <= 0; v_n <= 0; v_tail <= 0; vblk <= 0; vrd_q1 <= 0; vrd_q2 <= 0; vrd_q3 <= 0; vrd_w3 <= 0; vt <= 0; hi_v <= 0;
       a_chip <= 0; a_bank <= 0; a_col <= 0; a_ent <= 0; a_n <= 0; a_len <= 0; a_be <= 0; a_wdata <= 0; rd_cnt <= 0; hi_w <= 0;
+      rd_addr <= 0; rd_more <= 0;
       k_we_r <= 0; k_bank_r <= 0; k_col_r <= 0; k_wdata_r <= 0;
       cap_sel <= 0; cap_ok <= 0; tr_step <= 0; tr_pass <= 0; tr_c1 <= 0; tr_n <= 0; tr_good <= 0; tr_w1 <= 0;
       cap_fail_a <= 0; cap_fail_b <= 0; c1_ok <= 0; c1_fail <= 0;
@@ -533,6 +543,7 @@ module iici_sdram #(
               cmd <= {a_word[25], CMD_ACTIVE[2:0]}; sd_ba <= a_word[23:22]; sd_addr <= a_word[21:9];
               a_chip <= a_word[25]; a_bank <= a_word[23:22]; a_col <= {a_word[24], a_word[8:0]};
               a_ent <= q_addr[1:0]; a_n <= 0; rd_cnt <= 0; a_len <= q_burst ? 3'd4 : 3'd1;
+              rd_more <= 1'b1; rd_addr <= {2'b00, !q_burst, a_word[24], a_word[8:3], q_addr[1:0], 1'b0};
               a_be <= q_be; a_wdata <= q_wdata;
               m_pend <= 0; seq_n = 1;
               // the next ACTIVE: tRC, or a burst's last READ + 2 + tRP
@@ -566,10 +577,12 @@ module iici_sdram #(
         // T_RCD + RD_LAT on, one a clock
         if (st_rd) begin
           seq_n = seq + 1'b1;
-          if (f_geR && f_even && (a_n < a_len)) begin
+          if (f_geR && f_even && rd_more) begin
             cmd <= {a_chip, CMD_READ[2:0]}; sd_ba <= a_bank;
-            sd_addr <= {2'b00, (a_n == a_len - 1'b1), col_n};
+            sd_addr <= rd_addr;
             a_n <= a_n + 1'b1;
+            rd_more <= (a_n + 1'b1 < a_len);
+            rd_addr <= {2'b00, (a_n + 1'b1 == a_len - 1'b1), a_col[9:3], a_ent + a_n[1:0] + 2'd1, 1'b0};
           end
           // m_soon two clocks before the first long's m_ack (the clock its
           // low word arrives, T_RCD + RD_LAT + 1): whichever clk_sys edge
