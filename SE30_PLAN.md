@@ -29104,6 +29104,19 @@ phi1) needs clk_sys = 50 MHz, 20 ns.
   identical per entity to item 10's: our source did not grow; the old
   netlist cannot be reproduced. Daniel: cut YC and ALSA on the IIcx too
   (as the IIci since 2026-11-18); IIcx rebuilt as rc2.
+  RELEASE CANDIDATES, final (2026-12-22): SE/30 rc1 (08ad405) as above.
+  IIcx rc2 (8d909d2, YC + ALSA cut): 38,911 ALMs (93 %), route 7.3 min at
+  74 %; every non-ascal path met (slow +0.458 both corners; ascal -0.235;
+  capture A or B at every corner); MacIIcx_8d909d21_rc2.rbf md5 ac33ae10
+  (copied by hand: archive_build refused it for iici_sdram.v, which the
+  IIcx does not use). IIci rc2 (a6c359b) -1.047 st_rd -> sd_addr[8]: nine
+  last-wins writers = a six-level priority chain whose slack placement
+  decides (+0.040, -0.070, -1.047). Fixed 941cc76: one flat AND-OR of
+  exclusive sources (SA FAIL check), A10-A0 0 on NOPs; traces equal on
+  every command clock on the three benches + IIXX=1 PASS 12. IIci rc3
+  (941cc76): non-ascal worst slow 100C +0.213 / -40C +0.287 (the capture's
+  dq_q -> dq_r), address pins off the top; ascal -0.256; capture OK.
+  output_files/MacIIci_rc3.rbf md5 0f2a938f. Board test next.
 - *THE PORTRAIT DISPLAY (2026-11-13; Daniel: "Please add it now. It would
   be a nice differentiator from the IIcx. We should have it in the first
   release." - this supersedes his "640 x 480 only at this stage").* The
