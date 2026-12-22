@@ -29034,6 +29034,39 @@ phi1) needs clk_sys = 50 MHz, 20 ns.
   68882's 8,742,312; fast input 0 PASS with 8,742,312 and the same end time
   as 2026-12-19 (unchanged); sim/mdu PASS 84; sim/swim PASS 209;
   sim/machine (SE/30) PASS 21; sim/mfmread PASS 22; sim/gcrwrite PASS 9.
+  sim/fpu FAST=1 (the old parameter): 7,195,171 clocks and the same end
+  time as FASTIN=1 - the input is the parameter, clock for clock.
+  BUILD model10 (c7710dd, 38 min): 39,110 ALMs (93 %; +8 on rgb12), 442
+  M10K; the capture met (A or B at every corner). TIMING NOT MET at slow
+  1100mV 100C only: iici_sdram busy_z~DUPLICATE -> cmd[1] -0.235 (4 LUTs,
+  cmd~4/~5/Mux51~2/cmd~6, then 5.15 ns of route into nCAS's I/O register),
+  phi_q -> cmd[1] -0.201, state[0]/f_s0/tr_step -> sd_addr[11]~_Duplicate_1
+  -0.164..-0.094; slow -40C met (+0.007). Nothing on these paths is new:
+  the arbitration into the command and address pins' registers (the first
+  compiles' -2.0 ns, 2026-11-13) was met with unknown margin (>= 0.041, the
+  worst register path of build rgb12 being ascal's) and the placement
+  moved. Not a seed rerun (no seed lottery): the cure is an RTL one in
+  iici_sdram's S_IDLE / vrd_fire choice (one LUT level fewer into cmd and
+  sd_addr), with sim/sdram_iici and sim/iici SDRAM=1 - Daniel's call
+  (2026-12-22). output_files/MacIIci_model10.rbf (md5 097f7806...) works
+  for a functional board test of the Model option at room temperature,
+  not as a release candidate.
+  ON THE BOARD (Daniel 2026-12-22, model10): Norton CPU against Norton's
+  IIci: IIxx 2.07 (the standalone IIxx's 2.08), IIci 1.10 at 512 x 384
+  and 0.987 at 640 x 480 256 colours (the release's 0.988): the 512 x 384
+  gain is the RBV's smaller screen in bank A (the memory tests up, BMove/A
+  1.41 / Mem R/W 1.18; the pure CPU tests flat at ~1.00). NAMES (Daniel):
+  the OSD reads "Speed: Standard / Fast" (bit 20 unchanged) - the
+  release has no IIxx.
+  THE FIX (2026-12-22): iici_sdram's pin decisions from registers made a
+  clock ahead - sample_en a register (se_r = last clock's phi_q ==
+  phi_qq; phi toggles every second clock; the simulation checks it every
+  clock), the state one-hot (st_*) from a blocking state_n, idle_z =
+  S_IDLE && busy_z, o_kind one-hot (o_ref/o_vid/o_dl/o_dk/o_vrd). Same
+  commands on the same clocks: +PINTRACE (the pins' registers and the
+  ports' outputs every clock) byte-identical before and after on
+  sim/sdram_iici (PASS 18, 30,404 clocks), sim/iici SDRAM=1 (PASS 15,
+  398,791) and sim/iici_vid SDRAM=1 CACHE=1 (VID PASS, 399,990).
 - *THE PORTRAIT DISPLAY (2026-11-13; Daniel: "Please add it now. It would
   be a nice differentiator from the IIcx. We should have it in the first
   release." - this supersedes his "640 x 480 only at this stage").* The

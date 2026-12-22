@@ -65,7 +65,7 @@ assign BUTTONS   = 0;
 // The monitor (THE PORTRAIT DISPLAY): latched at reset, as the ROM reads the
 // sense lines once.  Its rotation (for a monitor on its side) is the
 // display's alone and takes effect at once.
-// THE IIxx (the Model option; MacIIxx.qsf's IIXX makes it the only model):
+// THE IIxx (the OSD Speed option, Standard or Fast; MacIIxx.qsf's IIXX makes it the only model):
 // the IIci with every speed restraint off - the CPU unpaced, the MDU's FAST
 // memory (iici_mdu.v), the 68882 without its clock padding and the SWIM's
 // IIxx races (se30_swim.v).  Latched at reset, like the monitor.
@@ -89,7 +89,7 @@ localparam CONF_STR = {
 	"-;",
 	"SC5,NVR,Mount PRAM;",
 	"-;",
-	"O[20],Model,IIci,IIxx;",
+	"O[20],Speed,Standard,Fast;",
 	"O[19:18],Monitor,640x480 RGB,Portrait 640x870,512x384 RGB;",
 	"D2O[16:15],Portrait rotated,No,Clockwise,Anticlockwise;",
 	"O[2:1],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
@@ -100,7 +100,7 @@ localparam CONF_STR = {
 	"O[7:6],Mouse speed,Normal,/2,/4,/8;",
 	"O[5],Power switch,Normal,Locked on;",
 	"-;",
-	"R[0],Reset & Apply Memory, Monitor, Cache, Model;",
+	"R[0],Reset & Apply Memory, Monitor, Cache, Speed;",
 	"R[3],Wipe PRAM (erases settings!);",
 	"-;",
 	"R[17],Interrupt (NMI / MacsBug);",
@@ -268,13 +268,13 @@ wire        big = sdram_sz[15] && (sdram_sz[1:0] >= 2'd2);   // a 64 or 128 MB m
 // The Monitor (backlog item 8, 2026-12-21): bits 19:18, 0 = 640 x 480, 1 = Portrait, 2 = the 12-inch RGB
 // (512 x 384); 3 is no choice (640 x 480).  It was bit 12 (two monitors): a saved Portrait choice
 // reads 640 x 480 once and is chosen again.
-// The Model (backlog item 10, 2026-12-22): bit 20, 0 = the IIci, 1 = the IIxx.
+// The Speed option (backlog item 10, 2026-12-22): bit 20, 0 = Standard (the IIci), 1 = Fast (the IIxx).
 wire  [1:0] mon_osd = (status[19:18] == 2'd3) ? 2'd0 : status[19:18];
 assign      menumask = {13'd0, mon_osd != 2'd1, big, !big};   // bit 2: no Portrait chosen - rotation greyed out
 reg   [1:0] bank_a = 2'd3, bank_b = 2'd0;
 reg         portrait = 0;
 reg         rgb12 = 0;
-reg         iixx_on = IIXX;                 // the IIxx (the Model option): static, false-pathed (MacIIci.sdc)
+reg         iixx_on = IIXX;                 // the IIxx (the Speed option: Fast): static, false-pathed (MacIIci.sdc)
 reg   [1:0] cache_card = 0;                 // the RAM cache card: 0 none, 1 = 32 KB, 2 = 128 KB (fitted with the power off)
 always @(posedge clk_sys) if (!machine_reset_n) begin
 	portrait <= (mon_osd == 2'd1);

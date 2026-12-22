@@ -6,5 +6,5 @@ cd "$(dirname "$0")"
 IVERILOG=${IVERILOG:-/c/iverilog/bin}
 mkdir -p out
 "$IVERILOG/iverilog.exe" -g2005-sv -DSIMULATION -o out/tb.vvp tb_iici_sdram.v ../sdram/sdram_model.v ../../rtl/iici_sdram.v || exit 1
-"$IVERILOG/vvp.exe" -n out/tb.vvp | tee run.log
+"$IVERILOG/vvp.exe" -n out/tb.vvp ${VVPARGS:-} | tee run.log
 grep -q '^==== PASS' run.log

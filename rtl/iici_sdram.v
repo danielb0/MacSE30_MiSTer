@@ -238,8 +238,20 @@ module iici_sdram #(
   // phi toggles at every clk_sys edge: sample_en marks our clock that ends
   // at one (the second of our two edges after the last).
   reg        phi_q, phi_qq;
-  always @(posedge clk) begin phi_q <= phi; phi_qq <= phi_q; end
-  wire       sample_en = (phi_q != phi_qq);
+  // sample_en is a register (build model10: the XOR of phi_q and phi_qq was a level into the pins' registers,
+  // -0.20 ns at slow 100C).  phi toggles every second clock, so this clock's (phi_q != phi_qq) is the last
+  // clock's (phi_q == phi_qq); the simulation checks it every clock
+  reg        se_r;
+  always @(posedge clk) begin phi_q <= phi; phi_qq <= phi_q; se_r <= (phi_q == phi_qq); end
+  wire       sample_en = se_r;
+  // synthesis translate_off
+  reg        se_run = 0;
+  always @(posedge clk) begin
+    se_run <= reset_n;
+    if (se_run && reset_n && (se_r !== (phi_q != phi_qq)))
+      $display("==== SE FAIL: sample_en's register is not phi_q != phi_qq, %0t", $time);
+  end
+  // synthesis translate_on
   // simulation only: the video's long and its acknowledge must never move on a clk_sys edge (below, where the
   // long leaves); +VRD_PLANT makes them (the long leaves ON the shared edge) - the watch's own test
 `ifdef SIMULATION
@@ -309,6 +321,12 @@ module iici_sdram #(
   // --------------------------------------------------- the sequencer
   localparam [3:0] S_INIT = 4'd0, S_IDLE = 4'd1, S_RD = 4'd2, S_WR = 4'd3, S_DL = 4'd5, S_TRAIN = 4'd6, S_DK = 4'd7;
   reg  [3:0] state;
+  reg  [3:0] state_n;                  // state's next value (blocking, within the clock)
+  // the state one-hot and the sequencer idle with the chip free, registered from their next values (build
+  // model10: the state's decode and busy_z were two of four levels into the pins' registers, -0.235 ns at
+  // slow 100C; the header's three levels fit)
+  reg        st_init, st_train, st_rd, st_wr, st_dl, st_dk, st_bad;
+  reg        idle_z;                   // state == S_IDLE && busy_z
   reg  [4:0] seq;
   reg  [4:0] busy;
   reg  [4:0] busy_n;                   // busy's next value (blocking, within the clock)
@@ -323,6 +341,8 @@ module iici_sdram #(
   reg        ref_force;                // a refresh is overdue (registered)
   localparam [2:0] O_NONE = 3'd0, O_REF = 3'd1, O_VID = 3'd2, O_DL = 3'd3, O_DK = 3'd4, O_VRD = 3'd5;
   reg  [2:0] o_kind;                   // the other request, chosen a clock ahead
+  reg  [2:0] o_kind_n;
+  reg        o_ref, o_vid, o_dl, o_dk, o_vrd;   // o_kind one-hot (registered with it)
   reg        o_chip;
   reg  [1:0] o_ba;
   reg [12:0] o_row;
@@ -375,7 +395,7 @@ module iici_sdram #(
   // the clocks between clk_sys's, where no fresh request can start
   wire       p_safe  = xm_addr[24] || (xm_addr[22:21] != v_bank);
   wire       p_gap   = xm_we ? !vrd_w3 : !vrd_q1;
-  wire       p_go    = (state == S_IDLE) && busy_z && m_pend && p_safe && p_gap;
+  wire       p_go    = idle_z && m_pend && p_safe && p_gap;
   reg        vrd_fire;
   // which column each READ names: the CPU's burst wraps in its line
   wire [1:0] ent_n = a_ent + a_n[1:0];
@@ -386,7 +406,9 @@ module iici_sdram #(
   integer i;
   always @(posedge clk or negedge reset_n)
     if (!reset_n) begin
-      state <= S_INIT; init_cnt <= 0; init_step <= 0; seq <= 0; busy <= 0; busy_z <= 1; ref_force <= 0;
+      state <= S_INIT; st_init <= 1; st_train <= 0; st_rd <= 0; st_wr <= 0; st_dl <= 0; st_dk <= 0; st_bad <= 0; idle_z <= 0;
+      o_ref <= 0; o_vid <= 0; o_dl <= 0; o_dk <= 0; o_vrd <= 0;
+      init_cnt <= 0; init_step <= 0; seq <= 0; busy <= 0; busy_z <= 1; ref_force <= 0;
       o_kind <= O_NONE; o_chip <= 0; o_ba <= 0; o_row <= 0;
       f_s0 <= 1; f_sR <= 0; f_sR1 <= 0; f_geR <= 0; f_even <= 0; ih_pause <= 0; ih_12 <= 0; ih_3 <= 0;
       cmd <= CMD_INHIBIT; sd_addr <= 0; sd_ba <= 0; dq_pre <= 0; oe_pre <= 0;
@@ -404,10 +426,10 @@ module iici_sdram #(
       cmd <= CMD_NOP;
       c1_dup <= 0;
       busy_n = (busy != 0) ? busy - 1'b1 : 5'd0;
-      seq_n = seq; init_n = init_cnt;
+      seq_n = seq; init_n = init_cnt; state_n = state;
       vblk_n = (vblk != 0) ? vblk - 1'b1 : 4'd0;
       if (ref_cnt != 11'h7FF) ref_cnt <= ref_cnt + 1'b1;
-      if (state != S_INIT) sd_addr[12:11] <= 2'b00;
+      if (!st_init) sd_addr[12:11] <= 2'b00;
       if (m_fresh) m_pend <= 1;
       if (v_new) v_pend <= 1;
       if (r_new) ref_owed <= 2'd2;
@@ -433,8 +455,8 @@ module iici_sdram #(
       else begin v_ack <= 0; v_hold <= 0; end
       if (soon_hold != 0) begin soon_hold <= soon_hold - 1'b1; if (soon_hold == 2'd1) m_soon <= 0; end
 
-      case (state)
-        S_INIT: begin
+      // the state one-hot (st_*, idle_z): the branches are exclusive
+        if (st_init) begin
           sd_addr[12:11] <= 2'b11;
           init_n = init_cnt + 1'b1;
           case (init_step)
@@ -448,7 +470,7 @@ module iici_sdram #(
               c1_dup <= 1; c1_cmd <= CMD_LOAD_MODE[2:0]; c1_addr <= MODE;
             end
             4'd11: if (ih_3) begin
-              state <= S_TRAIN; tr_step <= 0; tr_pass <= 0; tr_c1 <= 0; tr_n <= 0; tr_good <= 0; seq_n = 0; cap_sel <= 0;
+              state_n = S_TRAIN; tr_step <= 0; tr_pass <= 0; tr_c1 <= 0; tr_n <= 0; tr_good <= 0; seq_n = 0; cap_sel <= 0;
             end
             default: if (ih_12) begin
               cmd <= CMD_REFRESH; init_step <= init_step + 1'b1; init_n = 0;
@@ -460,7 +482,7 @@ module iici_sdram #(
         // the training: se30_sdram's, at this clock's numbers - ACTIVE at
         // 0, the column command at T_RCD, a read's words from dq_r at
         // T_RCD + RD_LAT and + 1, the next ACTIVE after tRC
-        S_TRAIN: begin
+        if (st_train) begin
           seq_n = seq + 1'b1;
           case (tr_step)
             2'd0: begin
@@ -491,7 +513,7 @@ module iici_sdram #(
               end
               if (seq == 5'd20) begin
                 seq_n = 0;
-                if (tr_c1) begin state <= S_IDLE; ref_cnt <= 0; busy_n = 0; end
+                if (tr_c1) begin state_n = S_IDLE; ref_cnt <= 0; busy_n = 0; end
                 else if (!tr_pass) begin tr_pass <= 1; tr_step <= 1; end
                 else begin tr_c1 <= 1; tr_step <= 0; end
               end
@@ -505,8 +527,8 @@ module iici_sdram #(
         // read needs ACTIVE at 2); every other request was chosen a clock ahead
         // (o_*, below) and the chip's readiness too (busy_z): the first
         // compile's -2.0 ns was this arbitration into sd_addr's I/O cells.
-        S_IDLE: begin
-          if (busy_z) begin
+        // idle_z is (state == S_IDLE && busy_z), registered; o_* one-hot.
+        if (idle_z) begin
             if (c_go) begin
               cmd <= {a_word[25], CMD_ACTIVE[2:0]}; sd_ba <= a_word[23:22]; sd_addr <= a_word[21:9];
               a_chip <= a_word[25]; a_bank <= a_word[23:22]; a_col <= {a_word[24], a_word[8:0]};
@@ -515,37 +537,34 @@ module iici_sdram #(
               m_pend <= 0; seq_n = 1;
               // the next ACTIVE: tRC, or a burst's last READ + 2 + tRP
               busy_n = q_we ? WR_BUSY : q_burst ? 5'd15 : ACT_BUSY;
-              state <= q_we ? S_WR : S_RD;
+              state_n = q_we ? S_WR : S_RD;
               // inside a video burst: its next READ at t + 5 (a burst of four: t + 11; a write: t + 6)
               vblk_n = q_we ? 4'd5 : q_burst ? 4'd10 : 4'd4;
-            end else if (o_kind == O_REF) begin
+            end else if (o_ref) begin
               cmd <= CMD_REFRESH; busy_n = REF_BUSY; ref_cnt <= 0;
               if (ref_owed != 0) ref_owed <= ref_owed - 1'b1;
               c1_dup <= 1; c1_cmd <= CMD_REFRESH[2:0];
-            end else if (o_kind == O_VID) begin
+            end else if (o_vid) begin
               // the video's row, opened; its READs are the engine's, below.  One clock busy: the choice
               // below is a clock stale
               cmd <= {o_chip, CMD_ACTIVE[2:0]}; sd_ba <= o_ba; sd_addr <= o_row;
               v_run <= 1; v_bank <= w_word[23:22]; v_colb <= {w_word[24], w_word[8:4]}; v_n <= 0;
               v_pend <= 0; busy_n = 5'd1; vblk_n = 4'd2;      // tRCD: the first READ at + 3 or after
-            end else if (o_kind == O_DL || o_kind == O_DK) begin
+            end else if (o_dl || o_dk) begin
               cmd <= {o_chip, CMD_ACTIVE[2:0]}; sd_ba <= o_ba; sd_addr <= o_row;
               seq_n = 1;
-              case (o_kind)
-                O_DL: begin busy_n = WR_BUSY; state <= S_DL; end
-                default: begin                               // O_DK
-                  k_we_r <= xs_dk_we; k_bank_r <= xs_dk_addr[23:22]; k_col_r <= xs_dk_addr[8:0]; k_wdata_r <= xs_dk_wdata;
-                  busy_n = xs_dk_we ? WR_BUSY : ACT_BUSY; state <= S_DK;
-                end
-              endcase
+              if (o_dl) begin busy_n = WR_BUSY; state_n = S_DL; end
+              else begin                                     // O_DK
+                k_we_r <= xs_dk_we; k_bank_r <= xs_dk_addr[23:22]; k_col_r <= xs_dk_addr[8:0]; k_wdata_r <= xs_dk_wdata;
+                busy_n = xs_dk_we ? WR_BUSY : ACT_BUSY; state_n = S_DK;
+              end
             end
-          end
         end
 
         // a CPU read, a long or a burst of four: READs two clocks apart
         // from T_RCD, the last auto-precharged; the words from dq_r at
         // T_RCD + RD_LAT on, one a clock
-        S_RD: begin
+        if (st_rd) begin
           seq_n = seq + 1'b1;
           if (f_geR && f_even && (a_n < a_len)) begin
             cmd <= {a_chip, CMD_READ[2:0]}; sd_ba <= a_bank;
@@ -565,13 +584,13 @@ module iici_sdram #(
               if (!m_hold[1] && !m_wack && mb_out == mb_in) begin m_rdata <= {hi_w, dq_r}; m_ack <= 1; m_hold <= 2'd2; end
               else begin mb[mb_in[1:0]] <= {hi_w, dq_r}; mb_in <= mb_in + 1'b1; end
             end
-            if (rd_cnt == {a_len, 1'b0} - 4'd1) state <= S_IDLE;
+            if (rd_cnt == {a_len, 1'b0} - 4'd1) state_n = S_IDLE;
           end
         end
 
         // a CPU write: two single-location WRITEs, the second auto-
         // precharged, acknowledged at the first (posted)
-        S_WR: begin
+        if (st_wr) begin
           seq_n = seq + 1'b1;
           if (f_sR) begin
             cmd <= {a_chip, CMD_WRITE[2:0]}; sd_ba <= a_bank; sd_addr <= {~a_be[3:2], 1'b0, a_col};
@@ -580,37 +599,37 @@ module iici_sdram #(
           if (f_sR1) begin
             cmd <= {a_chip, CMD_WRITE[2:0]}; sd_ba <= a_bank; sd_addr <= {~a_be[1:0], 1'b1, a_col | 10'd1};
           end
-          if (f_sW) state <= S_IDLE;                       // busy holds the next ACTIVE for tWR + tRP
+          if (f_sW) state_n = S_IDLE;                       // busy holds the next ACTIVE for tWR + tRP
         end
 
-        S_DL: begin
+        if (st_dl) begin
           seq_n = seq + 1'b1;
           if (f_sR) begin cmd <= CMD_WRITE; sd_ba <= xs_dl_addr[23:22]; sd_addr <= {2'b00, 1'b1, 1'b0, xs_dl_addr[8:0]}; dl_ack <= 1; end
-          if (f_sR1) state <= S_IDLE;
+          if (f_sR1) state_n = S_IDLE;
         end
 
-        S_DK: begin
+        if (st_dk) begin
           seq_n = seq + 1'b1;
           if (f_sR) begin
             cmd <= k_we_r ? CMD_WRITE : CMD_READ; sd_ba <= k_bank_r; sd_addr <= {2'b00, 1'b1, 1'b0, k_col_r};
             if (k_we_r) dk_ack <= 1;
           end
-          if (k_we_r && f_sR1) state <= S_IDLE;
+          if (k_we_r && f_sR1) state_n = S_IDLE;
           // the read stays one clock past its acknowledge: the other requests are chosen a clock ahead (o_kind),
           // and back in S_IDLE on the acknowledge's own edge with the chip already free (ACT_BUSY is the read's
           // length at 100 MHz) the same request was issued again - its late second acknowledge then answered the
           // requester's NEXT word with this one (the floppy image read back a word behind: the first board boot's
           // Sad Mac, 2026-11-14)
           if (!k_we_r && f_rdq) begin dk_rdata <= dq_r; dk_ack <= 1; end
-          if (!k_we_r && f_rdq1) state <= S_IDLE;
+          if (!k_we_r && f_rdq1) state_n = S_IDLE;
         end
 
-        default: state <= S_IDLE;
-      endcase
+        if (st_bad) state_n = S_IDLE;
+
 
       // the video burst's READs, chosen a clock ahead (O_VRD, below), unless the CPU has this clock: it
       // starts, or it is waiting for its gap after the video's last READ.  Its words by their tags.
-      vrd_fire = (o_kind == O_VRD) && !((state == S_IDLE) && busy_z && c_want && q_safe);
+      vrd_fire = o_vrd && !(idle_z && c_want && q_safe);
       if (vrd_fire) begin
         cmd <= {o_chip, CMD_READ[2:0]}; sd_ba <= o_ba; sd_addr <= o_row;
         v_n <= v_n + 1'b1;
@@ -628,18 +647,20 @@ module iici_sdram #(
 
       // the data pins' next clock
       oe_pre <= 1'b0;
-      case (state)
-        S_TRAIN: if (tr_step == 2'd0) begin oe_pre <= 1'b1; dq_pre <= f_sR ? TR_W2 : TR_W1; end
-        S_WR:    begin oe_pre <= 1'b1; dq_pre <= f_geR ? a_wdata[15:0] : a_wdata[31:16]; end
-        S_DL:    begin oe_pre <= 1'b1; dq_pre <= xs_dl_data; end
-        S_DK:    if (k_we_r) begin oe_pre <= 1'b1; dq_pre <= k_wdata_r; end
-        default: ;
-      endcase
+      if (st_train && tr_step == 2'd0) begin oe_pre <= 1'b1; dq_pre <= f_sR ? TR_W2 : TR_W1; end
+      if (st_wr)            begin oe_pre <= 1'b1; dq_pre <= f_geR ? a_wdata[15:0] : a_wdata[31:16]; end
+      if (st_dl)            begin oe_pre <= 1'b1; dq_pre <= xs_dl_data; end
+      if (st_dk && k_we_r)  begin oe_pre <= 1'b1; dq_pre <= k_wdata_r; end
       if (c1_dup) begin
         cmd <= {1'b1, c1_cmd};
-        if (state == S_INIT) sd_addr <= c1_addr;
+        if (st_init) sd_addr <= c1_addr;
       end
       busy <= busy_n; busy_z <= (busy_n == 0);
+      state <= state_n; idle_z <= (state_n == S_IDLE) && (busy_n == 0);
+      st_init <= (state_n == S_INIT); st_train <= (state_n == S_TRAIN); st_rd <= (state_n == S_RD);
+      st_wr <= (state_n == S_WR); st_dl <= (state_n == S_DL); st_dk <= (state_n == S_DK);
+      st_bad <= (state_n != S_INIT) && (state_n != S_IDLE) && (state_n != S_TRAIN) && (state_n != S_RD) &&
+                (state_n != S_WR) && (state_n != S_DL) && (state_n != S_DK);
       seq <= seq_n;
       f_s0 <= (seq_n == 5'd0); f_sR <= (seq_n == T_RCD); f_sR1 <= (seq_n == T_RCD + 5'd1);
       f_geR <= (seq_n >= T_RCD); f_even <= (seq_n[0] == T_RCD[0]);   // a READ clock: T_RCD and every second one after
@@ -655,21 +676,33 @@ module iici_sdram #(
       // the refresh has the rest of its window; an overdue refresh still comes first)
       // While a burst runs only its READs are chosen, for the clocks that take clk_sys's signals (this
       // clock does not: the next does); its ACTIVE likewise.
+      o_kind_n = O_NONE;
       if (v_run) begin
         if (!sample_en && v_n != 4'd8 && vblk <= 4'd1 && !p_go) begin
-          o_kind <= O_VRD; o_chip <= 1'b0; o_ba <= v_bank; o_row <= {2'b00, (v_n == 4'd7), v_colb, v_n[2:0], 1'b0};
-        end else o_kind <= O_NONE;
+          o_kind_n = O_VRD; o_chip <= 1'b0; o_ba <= v_bank; o_row <= {2'b00, (v_n == 4'd7), v_colb, v_n[2:0], 1'b0};
+        end
       end
-      else if (ref_force) begin o_kind <= O_REF; end
+      else if (ref_force) begin o_kind_n = O_REF; end
       else if (v_pend) begin
-        if (!sample_en) begin o_kind <= O_VID; o_chip <= w_word[25]; o_ba <= w_word[23:22]; o_row <= w_word[21:9]; end
-        else o_kind <= O_NONE;
+        if (!sample_en) begin o_kind_n = O_VID; o_chip <= w_word[25]; o_ba <= w_word[23:22]; o_row <= w_word[21:9]; end
       end
-      else if (ref_owed != 0) begin o_kind <= O_REF; end
-      else if (xs_dl_req && !dl_ack) begin o_kind <= O_DL; o_chip <= 1'b0; o_ba <= xs_dl_addr[23:22]; o_row <= xs_dl_addr[21:9]; end
-      else if (xs_dk_req && !dk_ack) begin o_kind <= O_DK; o_chip <= 1'b0; o_ba <= xs_dk_addr[23:22]; o_row <= xs_dk_addr[21:9]; end
-      else o_kind <= O_NONE;
+      else if (ref_owed != 0) begin o_kind_n = O_REF; end
+      else if (xs_dl_req && !dl_ack) begin o_kind_n = O_DL; o_chip <= 1'b0; o_ba <= xs_dl_addr[23:22]; o_row <= xs_dl_addr[21:9]; end
+      else if (xs_dk_req && !dk_ack) begin o_kind_n = O_DK; o_chip <= 1'b0; o_ba <= xs_dk_addr[23:22]; o_row <= xs_dk_addr[21:9]; end
+      o_kind <= o_kind_n;
+      o_ref <= (o_kind_n == O_REF); o_vid <= (o_kind_n == O_VID); o_dl <= (o_kind_n == O_DL);
+      o_dk <= (o_kind_n == O_DK); o_vrd <= (o_kind_n == O_VRD);
     end
+
+  // simulation only: +PINTRACE=<file> writes the pins' registers and the ports' outputs every clock (the
+  // controller's changes are checked as an identical trace, clock for clock)
+  // synthesis translate_off
+  integer pt_fd = 0;
+  reg [8*256-1:0] pt_name;
+  initial if ($value$plusargs("PINTRACE=%s", pt_name)) pt_fd = $fopen(pt_name, "w");
+  always @(posedge clk) if (pt_fd != 0 && reset_n)
+    $fwrite(pt_fd, "%h %h %h %h %h %h %h %h %h %h %h %h\n", cmd, sd_ba, sd_addr, dq_out, dq_oe, m_ack, m_soon, m_rdata, v_ack, v_rdata, dk_ack, dl_ack);
+  // synthesis translate_on
 
   // the probes' view of the sequencer (PSDR)
   assign dbg_state = {v_run ? 4'd4 : state, busy, busy_z, m_pend, v_pend, mq, vq, m_wack, m_ack, m_hold, mb_in, mb_out, a_n, rd_cnt, ready};   // (4: a video burst)
