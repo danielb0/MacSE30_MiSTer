@@ -29121,6 +29121,8 @@ phi1) needs clk_sys = 50 MHz, 20 ns.
   cores now); 800K + 1.44 MB disk images read and written after 293a333's RD
   change; the new menu, Changes pending (Memory, Wipe PRAM), Apply and reset;
   a released config's settings load; PRAM persists. ALL PASS.
+  BOARD, IIcx rc2 + IIci rc3 (Daniel 2026-12-22): both pass (IIci: both
+  models, 512 x 384, benchmarks). ALL THREE RELEASE CANDIDATES BOARD-OK.
 - *THE PORTRAIT DISPLAY (2026-11-13; Daniel: "Please add it now. It would
   be a nice differentiator from the IIcx. We should have it in the first
   release." - this supersedes his "640 x 480 only at this stage").* The
