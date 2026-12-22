@@ -403,6 +403,7 @@ module iici_sdram #(
   // ... and the next READ's address and whether one is due, registered at the ACTIVE and at each READ (the
   // READs are two clocks apart; build rc1: a_n -> the column's adder -> sd_addr -0.07 ns at slow 100C)
   reg [12:0] rd_addr;
+  reg [12:0] sa_ini, sa_tr, sa_cpu, sa_row, sa_rd, sa_wr, sa_dx;   // the address pins' sources (below)
   reg        rd_more;
   // synthesis translate_off
   always @(posedge clk) if (reset_n && state == S_RD && (rd_more !== (a_n < a_len) ||
@@ -439,7 +440,6 @@ module iici_sdram #(
       seq_n = seq; init_n = init_cnt; state_n = state;
       vblk_n = (vblk != 0) ? vblk - 1'b1 : 4'd0;
       if (ref_cnt != 11'h7FF) ref_cnt <= ref_cnt + 1'b1;
-      if (!st_init) sd_addr[12:11] <= 2'b00;
       if (m_fresh) m_pend <= 1;
       if (v_new) v_pend <= 1;
       if (r_new) ref_owed <= 2'd2;
@@ -467,16 +467,15 @@ module iici_sdram #(
 
       // the state one-hot (st_*, idle_z): the branches are exclusive
         if (st_init) begin
-          sd_addr[12:11] <= 2'b11;
           init_n = init_cnt + 1'b1;
           case (init_step)
             4'd0:  if (ih_pause) begin init_step <= 1; init_n = 0; end
             4'd1:  begin
-              cmd <= CMD_PRECHARGE; sd_addr[10] <= 1'b1; init_step <= 2; init_n = 0;
+              cmd <= CMD_PRECHARGE; init_step <= 2; init_n = 0;
               c1_dup <= 1; c1_cmd <= CMD_PRECHARGE[2:0]; c1_addr <= 13'h1C00;
             end
             4'd10: if (ih_12) begin
-              cmd <= CMD_LOAD_MODE; sd_addr <= MODE; sd_ba <= 0; init_step <= 11; init_n = 0;
+              cmd <= CMD_LOAD_MODE; sd_ba <= 0; init_step <= 11; init_n = 0;
               c1_dup <= 1; c1_cmd <= CMD_LOAD_MODE[2:0]; c1_addr <= MODE;
             end
             4'd11: if (ih_3) begin
@@ -496,14 +495,14 @@ module iici_sdram #(
           seq_n = seq + 1'b1;
           case (tr_step)
             2'd0: begin
-              if (f_s0) begin cmd <= {tr_c1, CMD_ACTIVE[2:0]}; sd_ba <= TR_BANK; sd_addr <= TR_ROW; end
-              if (f_sR) begin cmd <= {tr_c1, CMD_WRITE[2:0]}; sd_ba <= TR_BANK; sd_addr <= {2'b00, 1'b0, TR_COL}; end
-              if (f_sR1) begin cmd <= {tr_c1, CMD_WRITE[2:0]}; sd_ba <= TR_BANK; sd_addr <= {2'b00, 1'b1, TR_COL | 10'd1}; end
+              if (f_s0) begin cmd <= {tr_c1, CMD_ACTIVE[2:0]}; sd_ba <= TR_BANK; end
+              if (f_sR) begin cmd <= {tr_c1, CMD_WRITE[2:0]}; sd_ba <= TR_BANK; end
+              if (f_sR1) begin cmd <= {tr_c1, CMD_WRITE[2:0]}; sd_ba <= TR_BANK; end
               if (seq == 5'd14) begin tr_step <= 1; seq_n = 0; end
             end
             2'd1: begin
-              if (f_s0) begin cmd <= {tr_c1, CMD_ACTIVE[2:0]}; sd_ba <= TR_BANK; sd_addr <= TR_ROW; end
-              if (f_sR) begin cmd <= {tr_c1, CMD_READ[2:0]}; sd_ba <= TR_BANK; sd_addr <= {2'b00, 1'b1, TR_COL}; end
+              if (f_s0) begin cmd <= {tr_c1, CMD_ACTIVE[2:0]}; sd_ba <= TR_BANK; end
+              if (f_sR) begin cmd <= {tr_c1, CMD_READ[2:0]}; sd_ba <= TR_BANK; end
               if (f_rdq) tr_w1 <= dq_r;
               if (f_rdq1) begin
                 if (tr_w1 == TR_W1 && dq_r == TR_W2) tr_good <= tr_good + 1'b1;
@@ -540,7 +539,7 @@ module iici_sdram #(
         // idle_z is (state == S_IDLE && busy_z), registered; o_* one-hot.
         if (idle_z) begin
             if (c_go) begin
-              cmd <= {a_word[25], CMD_ACTIVE[2:0]}; sd_ba <= a_word[23:22]; sd_addr <= a_word[21:9];
+              cmd <= {a_word[25], CMD_ACTIVE[2:0]}; sd_ba <= a_word[23:22];
               a_chip <= a_word[25]; a_bank <= a_word[23:22]; a_col <= {a_word[24], a_word[8:0]};
               a_ent <= q_addr[1:0]; a_n <= 0; rd_cnt <= 0; a_len <= q_burst ? 3'd4 : 3'd1;
               rd_more <= 1'b1; rd_addr <= {2'b00, !q_burst, a_word[24], a_word[8:3], q_addr[1:0], 1'b0};
@@ -558,11 +557,11 @@ module iici_sdram #(
             end else if (o_vid) begin
               // the video's row, opened; its READs are the engine's, below.  One clock busy: the choice
               // below is a clock stale
-              cmd <= {o_chip, CMD_ACTIVE[2:0]}; sd_ba <= o_ba; sd_addr <= o_row;
+              cmd <= {o_chip, CMD_ACTIVE[2:0]}; sd_ba <= o_ba;
               v_run <= 1; v_bank <= w_word[23:22]; v_colb <= {w_word[24], w_word[8:4]}; v_n <= 0;
               v_pend <= 0; busy_n = 5'd1; vblk_n = 4'd2;      // tRCD: the first READ at + 3 or after
             end else if (o_dl || o_dk) begin
-              cmd <= {o_chip, CMD_ACTIVE[2:0]}; sd_ba <= o_ba; sd_addr <= o_row;
+              cmd <= {o_chip, CMD_ACTIVE[2:0]}; sd_ba <= o_ba;
               seq_n = 1;
               if (o_dl) begin busy_n = WR_BUSY; state_n = S_DL; end
               else begin                                     // O_DK
@@ -579,7 +578,6 @@ module iici_sdram #(
           seq_n = seq + 1'b1;
           if (f_geR && f_even && rd_more) begin
             cmd <= {a_chip, CMD_READ[2:0]}; sd_ba <= a_bank;
-            sd_addr <= rd_addr;
             a_n <= a_n + 1'b1;
             rd_more <= (a_n + 1'b1 < a_len);
             rd_addr <= {2'b00, (a_n + 1'b1 == a_len - 1'b1), a_col[9:3], a_ent + a_n[1:0] + 2'd1, 1'b0};
@@ -606,25 +604,25 @@ module iici_sdram #(
         if (st_wr) begin
           seq_n = seq + 1'b1;
           if (f_sR) begin
-            cmd <= {a_chip, CMD_WRITE[2:0]}; sd_ba <= a_bank; sd_addr <= {~a_be[3:2], 1'b0, a_col};
+            cmd <= {a_chip, CMD_WRITE[2:0]}; sd_ba <= a_bank;
             m_wack <= 1;
           end
           if (f_sR1) begin
-            cmd <= {a_chip, CMD_WRITE[2:0]}; sd_ba <= a_bank; sd_addr <= {~a_be[1:0], 1'b1, a_col | 10'd1};
+            cmd <= {a_chip, CMD_WRITE[2:0]}; sd_ba <= a_bank;
           end
           if (f_sW) state_n = S_IDLE;                       // busy holds the next ACTIVE for tWR + tRP
         end
 
         if (st_dl) begin
           seq_n = seq + 1'b1;
-          if (f_sR) begin cmd <= CMD_WRITE; sd_ba <= xs_dl_addr[23:22]; sd_addr <= {2'b00, 1'b1, 1'b0, xs_dl_addr[8:0]}; dl_ack <= 1; end
+          if (f_sR) begin cmd <= CMD_WRITE; sd_ba <= xs_dl_addr[23:22]; dl_ack <= 1; end
           if (f_sR1) state_n = S_IDLE;
         end
 
         if (st_dk) begin
           seq_n = seq + 1'b1;
           if (f_sR) begin
-            cmd <= k_we_r ? CMD_WRITE : CMD_READ; sd_ba <= k_bank_r; sd_addr <= {2'b00, 1'b1, 1'b0, k_col_r};
+            cmd <= k_we_r ? CMD_WRITE : CMD_READ; sd_ba <= k_bank_r;
             if (k_we_r) dk_ack <= 1;
           end
           if (k_we_r && f_sR1) state_n = S_IDLE;
@@ -644,7 +642,7 @@ module iici_sdram #(
       // starts, or it is waiting for its gap after the video's last READ.  Its words by their tags.
       vrd_fire = o_vrd && !(idle_z && c_want && q_safe);
       if (vrd_fire) begin
-        cmd <= {o_chip, CMD_READ[2:0]}; sd_ba <= o_ba; sd_addr <= o_row;
+        cmd <= {o_chip, CMD_READ[2:0]}; sd_ba <= o_ba;
         v_n <= v_n + 1'b1;
         if (v_n == 4'd7) v_tail <= 3'd4;        // the last READ's words and tRP: the row's bank is free at + 6
       end
@@ -664,10 +662,28 @@ module iici_sdram #(
       if (st_wr)            begin oe_pre <= 1'b1; dq_pre <= f_geR ? a_wdata[15:0] : a_wdata[31:16]; end
       if (st_dl)            begin oe_pre <= 1'b1; dq_pre <= xs_dl_data; end
       if (st_dk && k_we_r)  begin oe_pre <= 1'b1; dq_pre <= k_wdata_r; end
-      if (c1_dup) begin
-        cmd <= {1'b1, c1_cmd};
-        if (st_init) sd_addr <= c1_addr;
-      end
+      if (c1_dup) cmd <= {1'b1, c1_cmd};
+
+      // the address pins: one flat AND-OR of their sources, which are exclusive (simulation checks), not
+      // nine last-wins writers in a chain (build rc2: st_rd -> sd_addr[8] -1.05 ns through six levels).
+      // A12/A11 are DQM (00 on every clock but the initialisation's, 11); A10-A0 matter only with a command
+      sa_ini = !st_init ? 13'd0 : c1_dup ? c1_addr : (init_step == 4'd10 && ih_12) ? MODE
+             : (init_step == 4'd1) ? 13'h1C00 : 13'h1800;
+      sa_tr  = !st_train ? 13'd0
+             : (tr_step == 2'd0) ? (f_sR1 ? {2'b00, 1'b1, TR_COL | 10'd1} : f_sR ? {2'b00, 1'b0, TR_COL} : f_s0 ? TR_ROW : 13'd0)
+             : (tr_step == 2'd1) ? (f_sR ? {2'b00, 1'b1, TR_COL} : f_s0 ? TR_ROW : 13'd0) : 13'd0;
+      sa_cpu = (idle_z && c_go) ? a_word[21:9] : 13'd0;
+      sa_row = ((idle_z && !c_go && (o_vid || o_dl || o_dk)) || vrd_fire) ? o_row : 13'd0;
+      sa_rd  = (st_rd && f_geR && f_even && rd_more) ? rd_addr : 13'd0;
+      sa_wr  = !st_wr ? 13'd0 : f_sR1 ? {~a_be[1:0], 1'b1, a_col | 10'd1} : f_sR ? {~a_be[3:2], 1'b0, a_col} : 13'd0;
+      sa_dx  = (st_dl && f_sR) ? {2'b00, 1'b1, 1'b0, xs_dl_addr[8:0]} : (st_dk && f_sR) ? {2'b00, 1'b1, 1'b0, k_col_r} : 13'd0;
+      sd_addr <= sa_ini | sa_tr | sa_cpu | sa_row | sa_rd | sa_wr | sa_dx;
+      // synthesis translate_off
+      if (reset_n && ((idle_z && c_go) + (idle_z && !c_go && (o_vid || o_dl || o_dk)) + vrd_fire
+                      + (st_rd && f_geR && f_even && rd_more) + (st_wr && (f_sR || f_sR1))
+                      + (st_dl && f_sR) + (st_dk && f_sR) + st_init + st_train) > 1)
+        $display("==== SA FAIL: two address sources on one clock, %0t", $time);
+      // synthesis translate_on
       busy <= busy_n; busy_z <= (busy_n == 0);
       state <= state_n; idle_z <= (state_n == S_IDLE) && (busy_n == 0);
       st_init <= (state_n == S_INIT); st_train <= (state_n == S_TRAIN); st_rd <= (state_n == S_RD);
