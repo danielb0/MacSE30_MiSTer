@@ -29067,6 +29067,19 @@ phi1) needs clk_sys = 50 MHz, 20 ns.
   ports' outputs every clock) byte-identical before and after on
   sim/sdram_iici (PASS 18, 30,404 clocks), sim/iici SDRAM=1 (PASS 15,
   398,791) and sim/iici_vid SDRAM=1 CACHE=1 (VID PASS, 399,990).
+  sim/iici SDRAM=1 IIXX=1 PASS 12.
+  BUILD sdrfix (783850b, 43 min, route 6.5 min at 64 % peak): 39,285 ALMs
+  (94 %; +175 on model10). TIMING MET AT EVERY CORNER, ascal excepted:
+  sta_corners' -0.153 at slow -40C is ascal's o_h_poly (the framework's
+  scaler, ignored); every other path (a report with ascal's registers
+  removed): slow 100C +0.040 (f_sR -> sd_addr[7]; the old busy_z -> cmd[1]
+  path gone from the top), slow -40C +0.088 (a_len -> sd_addr[8]), the
+  fast corners >= +3.2 setup; the design's hold >= +0.112 (the capture
+  chain's -0.382 is capture A at fast -40C - B met there). The capture:
+  A or B met at every corner. output_files/MacIIci_sdrfix.rbf md5
+  64c427e5. The margin into the address pins is thin (+0.040): the next
+  levels to take are the S_RD READ's column (a_len / a_n / f_sR into
+  sd_addr), if a later build misses there.
 - *THE PORTRAIT DISPLAY (2026-11-13; Daniel: "Please add it now. It would
   be a nice differentiator from the IIcx. We should have it in the first
   release." - this supersedes his "640 x 480 only at this stage").* The
