@@ -57,11 +57,12 @@ assign BUTTONS   = 0;
 
 // Memory (Daniel 2026-11-13: up to 32 MB at this stage).  Bank A at SDRAM
 // 0, bank B at 32 MB (iici_mdu.v), so bank B needs a 64 MB module or more;
-// on a 32 MB module only the bank-A sizes are offered.
-//   0 = 16 MB  (bank A 16 MB: four 4 MB SIMMs)
-//   1 =  4 MB  (bank A 4 MB: four 1 MB SIMMs)
-//   2 =  8 MB  (4 MB in each bank)
-//   3 = 32 MB  (16 MB in each bank)
+// on a 32 MB module only the bank-A sizes are offered.  The OSD (bits 22:21,
+// in numerical order since 2026-12-22) and the code the banks are set from:
+//   4 MB = 1  (bank A 4 MB: four 1 MB SIMMs)
+//   8 MB = 2  (4 MB in each bank)
+//  16 MB = 0  (bank A 16 MB: four 4 MB SIMMs)
+//  32 MB = 3  (16 MB in each bank)
 // The monitor (THE PORTRAIT DISPLAY): latched at reset, as the ROM reads the
 // sense lines once.  Its rotation (for a monitor on its side) is the
 // display's alone and takes effect at once.
@@ -80,30 +81,40 @@ localparam CONF_STR = {
 `else
 	"MACIICI;;",
 `endif
-	"-;",
-	"S0,DSKIM*DC*MO*,Mount Internal Floppy;",
+	// The menu (backlog item 11, 2026-12-22; the layout of Meauxdal's LC 475 core): the media, the
+	// machine, then the Audio & Video and Advanced pages; "Changes pending" shows while a setting that is
+	// taken at reset (Speed, Memory, Cache card, Monitor, Wipe PRAM) differs from the running machine's.  Memory moved
+	// to bits 22:21 (numerical order); no other status bit moved.
 	"-;",
 	"SC2,IMGVHDHDA,Mount SCSI-0;",
 	"SC3,IMGVHDHDA,Mount SCSI-1;",
 	"SC4,ISOTO*,Mount CD-ROM;",
 	"-;",
-	"SC5,NVR,Mount PRAM;",
+	"S0,DSKIM*DC*MO*,Mount Internal Floppy;",
 	"-;",
 	"O[20],Speed,Standard,Fast;",
-	"O[19:18],Monitor,640x480 RGB,Portrait 640x870,512x384 RGB;",
-	"D2O[16:15],Portrait rotated,No,Clockwise,Anticlockwise;",
-	"O[2:1],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
-	"O[9:8],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
-	"h0O[11:10],Memory,16 MB,4 MB;",
-	"h1O[11:10],Memory,16 MB,4 MB,8 MB,32 MB;",
+	"h0O[21],Memory,4 MB,16 MB;",
+	"h1O[22:21],Memory,4 MB,8 MB,16 MB,32 MB;",
 	"O[14:13],Cache card,None,32 KB,128 KB;",
-	"O[7:6],Mouse speed,Normal,/2,/4,/8;",
-	"O[5],Power switch,Normal,Locked on;",
 	"-;",
-	"R[0],Reset & Apply Memory, Monitor, Cache, Speed;",
-	"R[3],Wipe PRAM (erases settings!);",
+	"P1,Audio & Video;",
+	"P1-;",
+	"P1O[19:18],Monitor,640x480 RGB,Portrait 640x870,512x384 RGB;",
+	"P1D2O[16:15],Portrait rotated,No,Clockwise,Anticlockwise;",
+	"P1O[2:1],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+	"P1O[9:8],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
+	"P2,Advanced;",
+	"P2-;",
+	"P2SC5,NVR,Mount PRAM;",
+	"P2T[3],Wipe PRAM (erases settings!);",
+	"P2-;",
+	"P2O[7:6],Mouse speed,Normal,/2,/4,/8;",
+	"P2O[5],Power switch,Normal,Locked on;",
 	"-;",
 	"R[17],Interrupt (NMI / MacsBug);",
+	"-;",
+	"h3-,Changes pending;",
+	"R[0],Apply and reset;",
 	"v,0;",
 	"V,v",`BUILD_DATE
 };
@@ -270,7 +281,19 @@ wire        big = sdram_sz[15] && (sdram_sz[1:0] >= 2'd2);   // a 64 or 128 MB m
 // reads 640 x 480 once and is chosen again.
 // The Speed option (backlog item 10, 2026-12-22): bit 20, 0 = Standard (the IIci), 1 = Fast (the IIxx).
 wire  [1:0] mon_osd = (status[19:18] == 2'd3) ? 2'd0 : status[19:18];
-assign      menumask = {13'd0, mon_osd != 2'd1, big, !big};   // bit 2: no Portrait chosen - rotation greyed out
+// bit 2: no Portrait chosen - rotation greyed out; bit 3: a setting taken at reset differs from the running
+// machine's - the OSD's "Changes pending"
+wire        settings_pending;
+assign      menumask = {12'd0, settings_pending, mon_osd != 2'd1, big, !big};
+wire        iixx_osd = IIXX || status[20];
+wire  [1:0] cache_osd = (status[14:13] == 2'd3) ? 2'd0 : status[14:13];
+// The Memory (item 11, 2026-12-22, Daniel: in numerical order): bits 22:21, 4 / 8 / 16 / 32 MB (a 32 MB
+// module: bit 21, 4 / 16 MB).  It was bits 11:10 (16 / 4 / 8 / 32 MB, 16 the default): retired, so a saved
+// choice there is not read as another size; the default is now 4 MB.  mem_osd is the old code the banks use.
+wire  [1:0] mem_osd = !big ? (status[21] ? 2'd0 : 2'd1) :
+                      (status[22:21] == 2'd0) ? 2'd1 : (status[22:21] == 2'd1) ? 2'd2 :
+                      (status[22:21] == 2'd2) ? 2'd0 : 2'd3;
+reg   [1:0] mem_cfg = 2'd0;                 // the memory choice the banks were set from
 reg   [1:0] bank_a = 2'd3, bank_b = 2'd0;
 reg         portrait = 0;
 reg         rgb12 = 0;
@@ -279,15 +302,27 @@ reg   [1:0] cache_card = 0;                 // the RAM cache card: 0 none, 1 = 3
 always @(posedge clk_sys) if (!machine_reset_n) begin
 	portrait <= (mon_osd == 2'd1);
 	rgb12 <= (mon_osd == 2'd2);
-	iixx_on <= IIXX || status[20];
-	cache_card <= (status[14:13] == 2'd3) ? 2'd0 : status[14:13];
-	case ((!big && status[11]) ? 2'd0 : status[11:10])
+	iixx_on <= iixx_osd;
+	cache_card <= cache_osd;
+	mem_cfg <= mem_osd;
+	case (mem_osd)
 		2'd0: begin bank_a <= 2'd3; bank_b <= 2'd0; end
 		2'd1: begin bank_a <= 2'd2; bank_b <= 2'd0; end
 		2'd2: begin bank_a <= 2'd2; bank_b <= 2'd2; end
 		2'd3: begin bank_a <= 2'd3; bank_b <= 2'd3; end
 	endcase
 end
+// Wipe PRAM (item 11, 2026-12-22, as Meauxdal's cores): the OSD item arms the wipe and shows "Changes
+// pending"; Apply and reset (status[0]) carries it out - se30_pram zeroes the RTC's RAM, saves the zeros and
+// restarts the machine, as the item did at once before.
+reg         wipe_armed = 0, wipe_q = 0, apply_q = 0, pram_wipe = 0;
+always @(posedge clk_sys) begin
+	wipe_q <= status[3]; apply_q <= status[0]; pram_wipe <= 0;
+	if (status[3] && !wipe_q) wipe_armed <= 1;
+	if (status[0] && !apply_q && wipe_armed) begin wipe_armed <= 0; pram_wipe <= 1; end
+end
+assign settings_pending = (portrait != (mon_osd == 2'd1)) || (rgb12 != (mon_osd == 2'd2)) || (iixx_on != iixx_osd) ||
+                          (cache_card != cache_osd) || (mem_cfg != mem_osd) || wipe_armed;
 
 ///////////////////////   PERSISTENT PRAM   //////////////////////
 wire        pram_sd_rd, pram_sd_wr;
@@ -296,7 +331,7 @@ wire        pram_h_we, pram_wr;
 wire  [7:0] pram_h_addr, pram_h_wdata, pram_h_raddr, pram_h_rdata;
 se30_pram pram (
 	.clk(clk_sys), .reset(!lock_s[1]),
-	.osd_open(OSD_STATUS), .wipe(status[3]),
+	.osd_open(OSD_STATUS), .wipe(pram_wipe),
 	.img_mounted(img_mounted[5]), .img_present(img_size != 64'd0),
 	.sd_rd(pram_sd_rd), .sd_wr(pram_sd_wr), .sd_ack(sd_ack[5]), .sd_buff_addr(sd_buff_addr[7:0]),
 	.sd_buff_dout(sd_buff_dout), .sd_buff_wr(sd_buff_wr), .sd_buff_din(pram_sd_din),

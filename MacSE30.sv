@@ -166,11 +166,9 @@ localparam CONF_STR = {
 `else
 	"MACSE30;;",
 `endif
-	"-;",
-	"S0,DSKIM*DC*MO*,Mount Internal Floppy;",
-`ifdef SE30_EXT_DRIVE
-	"S1,DSKIM*DC*MO*,Mount External Floppy;",
-`endif
+	// The menu (backlog item 11, 2026-12-22; the layout of Meauxdal's LC 475 core): the media, the
+	// machine, then the Audio & Video and Advanced pages; "Changes pending" shows while a setting that is
+	// taken at reset (Memory, the IIcx's Model, Wipe PRAM) differs from the running machine's.  No status bit moved.
 	"-;",
 	"SC2,IMGVHDHDA,Mount SCSI-0;",
 	"SC3,IMGVHDHDA,Mount SCSI-1;",
@@ -178,27 +176,36 @@ localparam CONF_STR = {
 	"SC4,ISOTO*,Mount CD-ROM;",
 `endif
 	"-;",
-	"SC5,NVR,Mount PRAM;",
+	"S0,DSKIM*DC*MO*,Mount Internal Floppy;",
+`ifdef SE30_EXT_DRIVE
+	"S1,DSKIM*DC*MO*,Mount External Floppy;",
+`endif
 	"-;",
-	"O[2:1],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
-	"O[9:8],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
+`ifdef MACIICX
+	"O[18],Model,IIcx,IIx;",
+`endif
 	"h0O[11:10],Memory,8 MB,16 MB;",
 	"h1O[11:10],Memory,8 MB,16 MB,32 MB;",
 	"h2O[11:10],Memory,8 MB,16 MB,32 MB,64 MB;",
-	"O[7:6],Mouse speed,Normal,/2,/4,/8;",
-`ifdef MACIICX
-	"O[5],Power switch,Normal,Locked on;",
-	"O[18],Model,IIcx,IIx;",
-`endif
 	"-;",
+	"P1,Audio & Video;",
+	"P1-;",
+	"P1O[2:1],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+	"P1O[9:8],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
+	"P2,Advanced;",
+	"P2-;",
+	"P2SC5,NVR,Mount PRAM;",
+	"P2T[3],Wipe PRAM (erases settings!);",
+	"P2-;",
+	"P2O[7:6],Mouse speed,Normal,/2,/4,/8;",
 `ifdef MACIICX
-	"R[0],Reset & Apply Memory, Model;",
-`else
-	"R[0],Reset & Apply Memory;",
+	"P2O[5],Power switch,Normal,Locked on;",
 `endif
-	"R[3],Wipe PRAM (erases settings!);",
 	"-;",
 	"R[17],Interrupt (NMI / MacsBug);",
+	"-;",
+	"h3-,Changes pending;",
+	"R[0],Apply and reset;",
 	"v,0;",
 	"V,v",`BUILD_DATE
 };
@@ -419,13 +426,27 @@ end
 wire        c1_ok;
 wire  [1:0] mem_max = (!sdram_sz[15] || sdram_sz[1:0] < 2'd2) ? 2'd1 :
                       (sdram_sz[1:0] == 2'd2 || !c1_ok)        ? 2'd2 : 2'd3;
-assign      menumask = {13'd0, mem_max == 2'd3, mem_max == 2'd2, mem_max == 2'd1};
+// menumask bit 3: a setting taken at reset differs from the running machine's - the OSD's "Changes pending"
+wire        settings_pending;
+assign      menumask = {12'd0, settings_pending, mem_max == 2'd3, mem_max == 2'd2, mem_max == 2'd1};
+wire  [1:0] ram_osd = (status[11:10] > mem_max) ? mem_max : status[11:10];
 reg   [1:0] ram_size = 0;
-always @(posedge clk_sys) if (!machine_reset_n) ram_size <= (status[11:10] > mem_max) ? mem_max : status[11:10];
+always @(posedge clk_sys) if (!machine_reset_n) ram_size <= ram_osd;
 // The IIcx build's "Model" (backlog item 7): the IIx's identity lines, read by the ROM at start-up,
 // so latched while the machine is held, as the memory is.
+wire        iix_osd = IICX && status[18];
 reg         iix = 0;
-always @(posedge clk_sys) if (!machine_reset_n) iix <= IICX && status[18];
+always @(posedge clk_sys) if (!machine_reset_n) iix <= iix_osd;
+// Wipe PRAM (item 11, 2026-12-22, as Meauxdal's cores): the OSD item arms the wipe and shows "Changes
+// pending"; Apply and reset (status[0]) carries it out - se30_pram zeroes the RTC's RAM, saves the zeros and
+// restarts the machine, as the item did at once before.
+reg         wipe_armed = 0, wipe_q = 0, apply_q = 0, pram_wipe = 0;
+always @(posedge clk_sys) begin
+	wipe_q <= status[3]; apply_q <= status[0]; pram_wipe <= 0;
+	if (status[3] && !wipe_q) wipe_armed <= 1;
+	if (status[0] && !apply_q && wipe_armed) begin wipe_armed <= 0; pram_wipe <= 1; end
+end
+assign      settings_pending = (ram_size != ram_osd) || (iix != iix_osd) || wipe_armed;
 
 ///////////////////////   PERSISTENT PRAM   //////////////////////
 // The RTC's 256 bytes in one sector of the SC5 image (plan 13.2, the LC
@@ -440,7 +461,7 @@ wire [15:0] dbg_pram;
 
 se30_pram pram (
 	.clk(clk_sys), .reset(!lock_s[1]),
-	.osd_open(OSD_STATUS), .wipe(status[3]),
+	.osd_open(OSD_STATUS), .wipe(pram_wipe),
 	.img_mounted(img_mounted[5]), .img_present(img_size != 64'd0),
 	.sd_rd(pram_sd_rd), .sd_wr(pram_sd_wr), .sd_ack(sd_ack[5]), .sd_buff_addr(sd_buff_addr[7:0]),
 	.sd_buff_dout(sd_buff_dout), .sd_buff_wr(sd_buff_wr), .sd_buff_din(pram_sd_din),
