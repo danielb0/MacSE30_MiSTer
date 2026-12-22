@@ -27916,6 +27916,18 @@ Daniel 2026-11-11 (NetBSD on both; the IIcx in colour and 1-bit).
   (KNOWN ISSUES 60, parked); SE/30 Video 0.95; IIcx Video 1.20 (17.8 against
   14.8; KNOWN ISSUES 61, parked - Norton's reference IIcx has the
   High-Resolution Video Card, not the Toby); Disk fast by rule (KNOWN ISSUES 2).
+  KNOWN ISSUES 61 REVISITED (2026-12-22, Meauxdal's Mac II core: Norton Video
+  1.19 against its Mac II, also the High-Resolution card): *Designing Cards
+  and Drivers* ch. 11 (p. 230) describes the Toby and the High-Resolution
+  card together - "unless specified, the information ... pertains to both
+  versions": the same FBC gate array, 150 ns VRAM and Figure 11-2 access;
+  the newer card's listed differences are RS-170, screen sizes, monitor
+  sensing and an A/UX driver, none a speed. So the "different card" reason
+  does not explain the ~1.2: by the documents both cards time alike. The
+  remaining lead is our path (the NuChip's undocumented latency) or what
+  the book does not capture. Daniel: the best that can be done from the
+  available documentation; stays parked. What would settle it: a real
+  Mac II-family Norton Video score with either card.
 
 *Open, accepted or parked (and why).*
 - 1 Speedometer Math ~13-16 % fast: accepted (SANE and Toolbox code missing
@@ -29080,6 +29092,18 @@ phi1) needs clk_sys = 50 MHz, 20 ns.
   64c427e5. The margin into the address pins is thin (+0.040): the next
   levels to take are the S_RD READ's column (a_len / a_n / f_sR into
   sd_addr), if a later build misses there.
+  RELEASE CANDIDATES rc1 (2026-12-22, 08ad405 = items 10 + 11): SE/30 OK
+  (38,764 ALMs; every non-ascal path met, worst +0.67 at slow 100C;
+  MacSE30_08ad4053_rc1.rbf). IIci rc1 -0.070 at slow 100C on exactly that
+  path (a_n -> col_n -> sd_addr[7]): fixed a6c359b (rd_addr / rd_more
+  registered at the ACTIVE and each READ; +PINTRACE byte-identical on all
+  three benches, RDA check silent); rebuilt as rc2. IIcx rc1 UNROUTABLE:
+  stalled (stopped at 42 min), and 9a65087 (no item 11) failed outright on
+  congestion in 4 min. Re-synthesis of 739361c (the IIx build that routed
+  in 7.4 min at 79,250 cells, 2026-12-20) now gives 79,406, stamped or not,
+  identical per entity to item 10's: our source did not grow; the old
+  netlist cannot be reproduced. Daniel: cut YC and ALSA on the IIcx too
+  (as the IIci since 2026-11-18); IIcx rebuilt as rc2.
 - *THE PORTRAIT DISPLAY (2026-11-13; Daniel: "Please add it now. It would
   be a nice differentiator from the IIcx. We should have it in the first
   release." - this supersedes his "640 x 480 only at this stage").* The
