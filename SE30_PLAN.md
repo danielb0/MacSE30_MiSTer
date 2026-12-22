@@ -29117,6 +29117,10 @@ phi1) needs clk_sys = 50 MHz, 20 ns.
   (941cc76): non-ascal worst slow 100C +0.213 / -40C +0.287 (the capture's
   dq_q -> dq_r), address pins off the top; ascal -0.256; capture OK.
   output_files/MacIIci_rc3.rbf md5 0f2a938f. Board test next.
+  BOARD, SE/30 rc1 (Daniel 2026-12-22): NMI -> MacsBug works (all three
+  cores now); 800K + 1.44 MB disk images read and written after 293a333's RD
+  change; the new menu, Changes pending (Memory, Wipe PRAM), Apply and reset;
+  a released config's settings load; PRAM persists. ALL PASS.
 - *THE PORTRAIT DISPLAY (2026-11-13; Daniel: "Please add it now. It would
   be a nice differentiator from the IIcx. We should have it in the first
   release." - this supersedes his "640 x 480 only at this stage").* The
