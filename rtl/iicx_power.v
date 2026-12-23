@@ -1,5 +1,6 @@
 // iicx_power.v - the IIcx's soft power: /POWEROFF (VIA2 PB2) low turns the machine off 2 ms later,
-// until the Power key or the OSD's reset; with the rear switch locked on, it restarts instead.
+// however short the pulse (A/UX on the IIci gives a few microseconds), until the Power key or the OSD's
+// reset; with the rear switch locked on, it restarts instead.
 
 `timescale 1ns/1ps
 
@@ -16,14 +17,17 @@ module iicx_power #(
   output reg restart = 0
 );
   reg [16:0] dly = 0;
+  reg        pend = 0;                 // /POWEROFF seen: the supply is on its way down
   always @(posedge clk) begin
     restart <= 0;
-    if (poweroff_req && running && !off) begin
+    if (!running || off) begin pend <= 0; dly <= 0; end
+    else if (pend || poweroff_req) begin
+      pend <= 1;
       if (dly == DELAY) begin
         if (locked) restart <= 1; else off <= 1;
-        dly <= 0;
+        dly <= 0; pend <= 0;
       end else dly <= dly + 1'd1;
-    end else dly <= 0;
+    end
     if (off && (power_key || reset_req)) off <= 0;
   end
 endmodule

@@ -120,6 +120,7 @@ entity TG68KdotC_Kernel is
 		
 		BarrelShifter : integer := 1;		--0=>no,			1=>yes,				2=>switchable with CPU(1)  
 		MUL_Hardware : integer := 1;	--0=>no,			1=>yes,  
+		ADDR_SUM3 : integer := 0;		-- 1: the bus and PMMU address as one three-input sum (the IIci)
 		DATA_WIDTH : integer := 16		-- 16: the 68000-shaped bus (two bytes a beat); 32: the 68030's, sized by DSACK
 		);
 	port(clk						: in std_logic;
@@ -4756,9 +4757,16 @@ PROCESS (brief, OP1out, OP1outbrief, cpu)
 		memaddr_delta <= memaddr_delta_rega + memaddr_delta_regb;
 
 		-- if access done, and not aligned, don't increment
-        addr <= memaddr_reg+memaddr_delta;
-        -- route logical address through PMMU for translation
-        pmmu_addr_log_int <= memaddr_reg + memaddr_delta;
+        -- ADDR_SUM3: one three-input sum, a single carry chain on Cyclone V (the IIci's 25 MHz); the same
+        -- value.  The SE/30 and IIcx keep the two adders: the sum jammed the IIcx's router
+        IF ADDR_SUM3 = 1 THEN
+          addr <= memaddr_reg + memaddr_delta_rega + memaddr_delta_regb;
+          -- route logical address through PMMU for translation
+          pmmu_addr_log_int <= memaddr_reg + memaddr_delta_rega + memaddr_delta_regb;
+        ELSE
+          addr <= memaddr_reg+memaddr_delta;
+          pmmu_addr_log_int <= memaddr_reg + memaddr_delta;
+        END IF;
 
 		IF use_base='0' THEN
 			memaddr_reg <= (others=>'0');
@@ -4937,6 +4945,7 @@ PROCESS (clk, IPL, setstate, addrvalue, state, exec_write_back, set_direct_data,
 			END IF;
 		END IF;
 		v_irq_pending := '0';
+		-- Level 7 on the level, not the 68030's transition (UM 8.1.9): a machine must lower it at the acknowledge
 		IF FlagsSR(2 downto 0)<IPL_nr OR IPL_nr="111" THEN
 			v_irq_pending := '1';
 		END IF;

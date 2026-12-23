@@ -5,9 +5,12 @@
 `timescale 1ns/1ps
 
 module se30_swim #(
-  parameter     MFM_WRITE = 1          // the ISM's write path
+  parameter     MFM_WRITE = 1,         // the ISM's write path
+  parameter     WR_LOCK   = 9,         // C16M clocks after a write load in which the buffer ignores writes
+  parameter     RD_CLR    = 14         // C16M clocks from a valid async read to the data register's clear
 ) (
   input         clk,
+  input         iixx,                  // Speed Fast (static, set during reset): WR_LOCK 0, RD_CLR 1 - the unpaced CPU's polls; 0 elsewhere
   input         c16_en,                // FCLK: C16M
   input         reset_n,
 
@@ -149,7 +152,7 @@ module se30_swim #(
         stall    <= {win[5:0], 1'b0} + 7'd4;                // two bit times plus four CLK
         clr_cnt  <= 0;                                      // a new byte: no clear pending for it
       end else begin
-        if (vread) clr_cnt <= 4'd14;
+        if (vread) clr_cnt <= iixx ? 4'd1 : RD_CLR;
         else if (c16_en && clr_cnt != 0) begin
           clr_cnt <= clr_cnt - 1'b1;
           if (clr_cnt == 4'd1) rd_latch <= 8'h00;
@@ -186,7 +189,7 @@ module se30_swim #(
         else begin                                          // a cell boundary
           wcnt <= wcell;
           if (wbits == 0) begin                             // a load, and its byte's MSB
-            wload <= 1; wlock <= 4'd9; wempty <= 1; wbits <= 3'd7;
+            wload <= 1; wlock <= iixx ? 4'd0 : WR_LOCK; wempty <= 1; wbits <= 3'd7;
             if (wempty) begin unr_n <= 0; wsr <= 8'h00; wsr_last <= 8'h00; end
             else begin
               wsr <= {wbuf[6:0], 1'b0}; wsr_last <= wbuf;
@@ -350,8 +353,8 @@ module se30_swim #(
   wire        w_tog = tk_end && wtok;                         // a 1 token's terminal count
   // the error bits raised this clock (User's Ref p. 23)
   wire  [7:0] rc_err  = {2'b00,
-                         wide_now,                                            // 5 too wide
-                         cell_ok && ccls == 3'd0,                             // 4 too narrow
+                         wide_now && csm == C_LOCK,                           // 5 too wide (locked: a write splice before the lock is no error)
+                         cell_ok && ccls == 3'd0 && csm == C_LOCK,            // 4 too narrow
                          1'b0,
                          (rd_data || rd_mark) && f_n == 0,                    // 2 nothing to read
                          rd_data && f_n != 0 && f_m0,                         // 1 a mark through Data

@@ -1,0 +1,163 @@
+# --------------------------------------------------------------------------
+#
+# MiSTer project
+#
+# WARNING WARNING WARNING:
+# Do not add files to project in Quartus IDE! It will mess this file!
+# Add the files manually to files.qip file.
+#
+# --------------------------------------------------------------------------
+
+set_global_assignment -name TOP_LEVEL_ENTITY sys_top
+set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
+set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
+set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
+
+set_global_assignment -name LAST_QUARTUS_VERSION "17.0.2 Lite Edition"
+
+set_global_assignment -name GENERATE_RBF_FILE ON
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
+set_global_assignment -name SAVE_DISK_SPACE OFF
+set_global_assignment -name SMART_RECOMPILE ON
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
+set_global_assignment -name POWER_PRESET_COOLING_SOLUTION "23 MM HEAT SINK WITH 200 LFPM AIRFLOW"
+set_global_assignment -name POWER_BOARD_THERMAL_MODEL "NONE (CONSERVATIVE)"
+set_global_assignment -name TIMEQUEST_MULTICORNER_ANALYSIS ON
+set_global_assignment -name OPTIMIZE_POWER_DURING_FITTING OFF
+set_global_assignment -name FINAL_PLACEMENT_OPTIMIZATION ALWAYS
+set_global_assignment -name FITTER_EFFORT "STANDARD FIT"
+set_global_assignment -name OPTIMIZATION_MODE "HIGH PERFORMANCE EFFORT"
+set_global_assignment -name ALLOW_POWER_UP_DONT_CARE ON
+set_global_assignment -name QII_AUTO_PACKED_REGISTERS NORMAL
+set_global_assignment -name ROUTER_LCELL_INSERTION_AND_LOGIC_DUPLICATION ON
+set_global_assignment -name PHYSICAL_SYNTHESIS_COMBO_LOGIC ON
+set_global_assignment -name PHYSICAL_SYNTHESIS_REGISTER_DUPLICATION ON
+set_global_assignment -name PHYSICAL_SYNTHESIS_REGISTER_RETIMING ON
+set_global_assignment -name OPTIMIZATION_TECHNIQUE SPEED
+set_global_assignment -name MUX_RESTRUCTURE ON
+set_global_assignment -name REMOVE_REDUNDANT_LOGIC_CELLS ON
+set_global_assignment -name AUTO_DELAY_CHAINS_FOR_HIGH_FANOUT_INPUT_PINS ON
+set_global_assignment -name PHYSICAL_SYNTHESIS_COMBO_LOGIC_FOR_AREA ON
+set_global_assignment -name ADV_NETLIST_OPT_SYNTH_WYSIWYG_REMAP ON
+set_global_assignment -name SYNTH_GATED_CLOCK_CONVERSION ON
+set_global_assignment -name PRE_MAPPING_RESYNTHESIS ON
+set_global_assignment -name ROUTER_CLOCKING_TOPOLOGY_ANALYSIS ON
+set_global_assignment -name ECO_OPTIMIZE_TIMING ON
+set_global_assignment -name PERIPHERY_TO_CORE_PLACEMENT_AND_ROUTING_OPTIMIZATION ON
+set_global_assignment -name PHYSICAL_SYNTHESIS_ASYNCHRONOUS_SIGNAL_PIPELINING ON
+set_global_assignment -name ALM_REGISTER_PACKING_EFFORT MEDIUM
+# the device is over 90 % full: the placer spreads for the router
+set_global_assignment -name FITTER_AGGRESSIVE_ROUTABILITY_OPTIMIZATION ALWAYS
+set_global_assignment -name SEED 1
+
+set_global_assignment -name VERILOG_MACRO "MISTER_FB=1"
+
+#enable it only if 8bit indexed mode is used in core
+set_global_assignment -name VERILOG_MACRO "MISTER_FB_PALETTE=1"
+
+#do not enable DEBUG_NOHDMI in release!
+#set_global_assignment -name VERILOG_MACRO "MISTER_DEBUG_NOHDMI=1"
+
+# disable bilinear filtering when downscaling
+#set_global_assignment -name VERILOG_MACRO "MISTER_DOWNSCALE_NN=1"
+
+# disable adaptive scanline filtering
+#set_global_assignment -name VERILOG_MACRO "MISTER_DISABLE_ADAPTIVE=1"
+
+#use only 1MB per frame for scaler to free ~21MB DDR3 RAM
+#set_global_assignment -name VERILOG_MACRO "MISTER_SMALL_VBUF=1"
+
+# Disable YC / Composite output to save some resources
+set_global_assignment -name VERILOG_MACRO "MISTER_DISABLE_YC=1"
+
+# Disable ALSA audio output to save some resources
+set_global_assignment -name VERILOG_MACRO "MISTER_DISABLE_ALSA=1"
+# the 68882 APU's registers never retimed (rtl/fpu/se30_fpu_apu.v, SHORTP)
+set_global_assignment -name VERILOG_MACRO "SE30_APU_DONT_RETIME=1"
+
+# the SDRAM read capture is timed with no input delay chain
+set_instance_assignment -name D1_DELAY 0 -to SDRAM_DQ[*]
+# the core's clocks on global networks (a regional clk_mem cannot reach every SDRAM pin's I/O cell)
+set_instance_assignment -name GLOBAL_SIGNAL "GLOBAL CLOCK" -to "emu|pll|pll_inst|altera_pll_i|outclk_wire[0]"
+set_instance_assignment -name GLOBAL_SIGNAL "GLOBAL CLOCK" -to "emu|pll|pll_inst|altera_pll_i|outclk_wire[1]"
+set_instance_assignment -name GLOBAL_SIGNAL "GLOBAL CLOCK" -to "emu|pll|pll_inst|altera_pll_i|outclk_wire[2]"
+# clk_k (the CPU) and clk_vid too
+set_instance_assignment -name GLOBAL_SIGNAL "GLOBAL CLOCK" -to "emu|pll|pll_inst|altera_pll_i|outclk_wire[5]"
+set_instance_assignment -name GLOBAL_SIGNAL "GLOBAL CLOCK" -to "emu|pll|pll_inst|altera_pll_i|outclk_wire[6]"
+# pll_hdmi at every other core's site: the framework's pll_cfg_hdmi writes the HDMI divider to counter C5,
+# which reaches the HDMI clock switch only from FRACTIONALPLL_X0_Y1
+set_location_assignment FRACTIONALPLL_X0_Y1_N0 -to "pll_hdmi:pll_hdmi|pll_hdmi_0002:pll_hdmi_inst|altera_pll:altera_pll_i|altera_cyclonev_pll:cyclonev_pll|altera_cyclonev_pll_base:fpll_0|fpll"
+set_location_assignment PLLOUTPUTCOUNTER_X0_Y5_N1 -to "pll_hdmi:pll_hdmi|pll_hdmi_0002:pll_hdmi_inst|altera_pll:altera_pll_i|altera_cyclonev_pll:cyclonev_pll|counter[0].output_counter"
+
+# the read capture's second register (rtl/iici_sdram.v dq_r) for three bits whose pins are far from the
+# read datapath: placed halfway between the pin and the datapath, so both hops have time
+set_location_assignment LAB_X61_Y18_N0 -to "emu:emu|iici_sdram:sdram|dq_r[8]"
+set_location_assignment LAB_X61_Y20_N0 -to "emu:emu|iici_sdram:sdram|dq_r[11]"
+set_location_assignment LAB_X52_Y19_N0 -to "emu:emu|iici_sdram:sdram|dq_r[4]"
+
+
+# small regions beside the SDRAM_DQ pins (from the controller's 150 MHz version, whose dq_w registers
+# they held; kept as the released bitstream was built with them)
+set_global_assignment -name LL_ENABLED ON -section_id dqw_b8
+set_global_assignment -name LL_AUTO_SIZE OFF -section_id dqw_b8
+set_global_assignment -name LL_STATE LOCKED -section_id dqw_b8
+set_global_assignment -name LL_RESERVED OFF -section_id dqw_b8
+set_global_assignment -name LL_CORE_ONLY OFF -section_id dqw_b8
+set_global_assignment -name LL_WIDTH 6 -section_id dqw_b8
+set_global_assignment -name LL_HEIGHT 3 -section_id dqw_b8
+set_global_assignment -name LL_ORIGIN X6_Y1 -section_id dqw_b8
+set_instance_assignment -name LL_MEMBER_OF dqw_b8 -to "emu:emu|iici_sdram:sdram|dq_w[10]" -section_id dqw_b8
+set_instance_assignment -name LL_MEMBER_OF dqw_b8 -to "emu:emu|iici_sdram:sdram|dq_w[13]" -section_id dqw_b8
+set_global_assignment -name LL_ENABLED ON -section_id dqw_b34
+set_global_assignment -name LL_AUTO_SIZE OFF -section_id dqw_b34
+set_global_assignment -name LL_STATE LOCKED -section_id dqw_b34
+set_global_assignment -name LL_RESERVED OFF -section_id dqw_b34
+set_global_assignment -name LL_CORE_ONLY OFF -section_id dqw_b34
+set_global_assignment -name LL_WIDTH 20 -section_id dqw_b34
+set_global_assignment -name LL_HEIGHT 3 -section_id dqw_b34
+set_global_assignment -name LL_ORIGIN X24_Y1 -section_id dqw_b34
+set_instance_assignment -name LL_MEMBER_OF dqw_b34 -to "emu:emu|iici_sdram:sdram|dq_w[14]" -section_id dqw_b34
+set_instance_assignment -name LL_MEMBER_OF dqw_b34 -to "emu:emu|iici_sdram:sdram|dq_w[7]" -section_id dqw_b34
+set_instance_assignment -name LL_MEMBER_OF dqw_b34 -to "emu:emu|iici_sdram:sdram|dq_w[15]" -section_id dqw_b34
+set_instance_assignment -name LL_MEMBER_OF dqw_b34 -to "emu:emu|iici_sdram:sdram|dq_w[0]" -section_id dqw_b34
+set_instance_assignment -name LL_MEMBER_OF dqw_b34 -to "emu:emu|iici_sdram:sdram|dq_w[3]" -section_id dqw_b34
+set_global_assignment -name LL_ENABLED ON -section_id dqw_b60
+set_global_assignment -name LL_AUTO_SIZE OFF -section_id dqw_b60
+set_global_assignment -name LL_STATE LOCKED -section_id dqw_b60
+set_global_assignment -name LL_RESERVED OFF -section_id dqw_b60
+set_global_assignment -name LL_CORE_ONLY OFF -section_id dqw_b60
+set_global_assignment -name LL_WIDTH 8 -section_id dqw_b60
+set_global_assignment -name LL_HEIGHT 3 -section_id dqw_b60
+set_global_assignment -name LL_ORIGIN X58_Y1 -section_id dqw_b60
+set_instance_assignment -name LL_MEMBER_OF dqw_b60 -to "emu:emu|iici_sdram:sdram|dq_w[4]" -section_id dqw_b60
+set_instance_assignment -name LL_MEMBER_OF dqw_b60 -to "emu:emu|iici_sdram:sdram|dq_w[12]" -section_id dqw_b60
+set_instance_assignment -name LL_MEMBER_OF dqw_b60 -to "emu:emu|iici_sdram:sdram|dq_w[6]" -section_id dqw_b60
+set_global_assignment -name LL_ENABLED ON -section_id dqw_b80
+set_global_assignment -name LL_AUTO_SIZE OFF -section_id dqw_b80
+set_global_assignment -name LL_STATE LOCKED -section_id dqw_b80
+set_global_assignment -name LL_RESERVED OFF -section_id dqw_b80
+set_global_assignment -name LL_CORE_ONLY OFF -section_id dqw_b80
+set_global_assignment -name LL_WIDTH 12 -section_id dqw_b80
+set_global_assignment -name LL_HEIGHT 3 -section_id dqw_b80
+set_global_assignment -name LL_ORIGIN X74_Y1 -section_id dqw_b80
+set_instance_assignment -name LL_MEMBER_OF dqw_b80 -to "emu:emu|iici_sdram:sdram|dq_w[9]" -section_id dqw_b80
+set_instance_assignment -name LL_MEMBER_OF dqw_b80 -to "emu:emu|iici_sdram:sdram|dq_w[8]" -section_id dqw_b80
+set_instance_assignment -name LL_MEMBER_OF dqw_b80 -to "emu:emu|iici_sdram:sdram|dq_w[11]" -section_id dqw_b80
+set_global_assignment -name LL_ENABLED ON -section_id dqw_t35
+set_global_assignment -name LL_AUTO_SIZE OFF -section_id dqw_t35
+set_global_assignment -name LL_STATE LOCKED -section_id dqw_t35
+set_global_assignment -name LL_RESERVED OFF -section_id dqw_t35
+set_global_assignment -name LL_CORE_ONLY OFF -section_id dqw_t35
+set_global_assignment -name LL_WIDTH 12 -section_id dqw_t35
+set_global_assignment -name LL_HEIGHT 3 -section_id dqw_t35
+set_global_assignment -name LL_ORIGIN X30_Y78 -section_id dqw_t35
+set_instance_assignment -name LL_MEMBER_OF dqw_t35 -to "emu:emu|iici_sdram:sdram|dq_w[2]" -section_id dqw_t35
+set_instance_assignment -name LL_MEMBER_OF dqw_t35 -to "emu:emu|iici_sdram:sdram|dq_w[1]" -section_id dqw_t35
+set_instance_assignment -name LL_MEMBER_OF dqw_t35 -to "emu:emu|iici_sdram:sdram|dq_w[5]" -section_id dqw_t35
+
+source sys/sys.tcl
+source sys/sys_analog.tcl
+source files_iici.qip
+set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
