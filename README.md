@@ -228,8 +228,8 @@ floppy controller run faster too, for software that does not depend on timing.
 
 ## Power
 
-On the IIcx and IIci, Shut Down turns the Mac off, leaving a dark screen. The keyboard's Power
-key (on a PS/2 keyboard, the ACPI Power key) or the OSD's reset turns it on again. With the
+On the IIcx and IIci, Shut Down turns the Mac off, leaving a dark screen. The OSD's reset turns it on
+again (so does a keyboard's Power key, on the few keyboards that have one). With the
 OSD's **Power switch** set to **Locked on**, Shut Down restarts the Mac instead, as with the
 rear switch locked on.
 
