@@ -9,9 +9,12 @@ module se30_machine #(
   parameter FPU_UCODE   = "rtl/fpu/ucode/",  // the 68882's microcode images
   parameter EXT_DRIVE   = 1,                 // the external FDHD on /ENBL2
   parameter CDROM_EN    = 1,                 // the CD-ROM at SCSI ID 3
+  parameter KCLK        = 0,                 // 1: the CPU kernel on clk_k (tg68k.v CLOCKING)
+  parameter ROM_AW      = 16,                // the ROM's longword address bits (16 = 256 KB; 17 = 512 KB)
   parameter IICX        = 0                  // the Macintosh IIcx: the video card in NuBus slot $9, its identity lines
 ) (
   input         clk,
+  input         clk_k,                 // KCLK: the CPU clock, clk / 2, rising at the end of each phi1 clk
   input         phi1,
   input         phi2,
   input         reset_n,
@@ -62,7 +65,8 @@ module se30_machine #(
   output        vblank,
 
   // the programmer's switch
-  input         nmi_n,
+  input         nmi_n,                 // the interrupt button, low while pressed
+  input         iix,                   // the IIcx as a IIx (the Model option): PA6 and PB3 low; latched at reset
   input         pace_en,               // the kernel held to the 68030's instruction times
 
   // the keyboard, the mouse and the time, from hps_io
@@ -91,6 +95,8 @@ module se30_machine #(
   output [17:0] trk_addr,              // the cell under the head
   output        trk_side,
   input         trk_bit,               // its bit, a clock after trk_addr
+  input  [17:0] moof_cells,
+  input  [22:0] moof_period,
   input         disk_wprot,            // the image is read-only: /WRTPRT
   input         disk_hd,               // the medium is high-density: $F
   output        trk_we,                // the drive records trk_wbit at trk_addr
@@ -111,6 +117,8 @@ module se30_machine #(
   output [17:0] trk2_addr,
   output        trk2_side,
   input         trk2_bit,
+  input  [17:0] moof2_cells,
+  input  [22:0] moof2_period,
   input         disk2_wprot,
   input         disk2_hd,
   output        trk2_we,
@@ -181,16 +189,29 @@ module se30_machine #(
   wire  [1:0] cpu_siz, dsack_n;
   wire        cpu_cdis;                // CDIS*: VIA2 PB0 low disables the caches
 
-  tg68k cpu (
-    .clk(clk), .phi1(phi1), .phi2(phi2), .reset_n(reset_n),
+  // the devices' C16M enable; KCLK: the CPU's bus comes out of clk_k a clk later, the devices on phi2
+  wire        c16_en = KCLK ? phi2 : phi1;
+  tg68k #(.KCLK(KCLK)) cpu (
+    .clk(clk), .clk_k(clk_k), .phi1(phi1), .phi2(phi2), .reset_n(reset_n),
     .ecs(ecs), .cpu_addr(cpu_addr), .cpu_as_n(cpu_as_n), .cpu_ds_n(cpu_ds_n), .cpu_rw_n(cpu_rw_n),
     .cpu_fc(cpu_fc), .cpu_siz(cpu_siz), .cpu_dout(cpu_dout), .cpu_din(cpu_din),
     .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n), .cdis(cpu_cdis), .coff(dbg_coff), .pace_en(pace_en), .post_en(1'b1), .reset_out_n(reset_out_n), .halted(halted),
+    .cbreq(), .cback(1'b0),                // no bursts: CBACK* is pulled up on the SE/30 and IIcx boards
     .dbg_d6(dbg_regs[63:32]), .dbg_d7(dbg_regs[31:0]), .dbg_trg(dbg_trg), .dbg_exc(dbg_exc), .dbg_cache(dbg_cache), .dbg_pace(dbg_pace), .dbg_mmuf(dbg_mmuf),
     .dbg_rpr(dbg_rpr), .dbg_rpk(dbg_rpk), .dbg_jtp(dbg_jtp), .dbg_jte(dbg_jte));
 
   assign dbg_addr = cpu_addr;  assign dbg_fc = cpu_fc;  assign dbg_as_n = cpu_as_n;
   assign dbg_rw_n = cpu_rw_n;  assign dbg_dsack_n = dsack_n;  assign dbg_berr = berr;
+
+  // The programmer's switch: the 68030 takes level 7 on its transition (UM 8.1.9), the kernel
+  // on the level, so a press is held from its edge to the level-7 acknowledge: one interrupt.
+  reg         nmi_sw_q = 1'b1, nmi_req = 1'b0;
+  wire        nmi_iack = !cpu_as_n && cpu_fc == 3'd7 && cpu_addr[19:16] == 4'hF && cpu_addr[3:1] == 3'd7;
+  always @(posedge clk) begin
+    nmi_sw_q <= nmi_n;
+    if (!reset_n || nmi_iack) nmi_req <= 1'b0;
+    else if (nmi_sw_q && !nmi_n) nmi_req <= 1'b1;
+  end
   assign dbg_halted = halted;
 
   // ------------------------------------------------------------- GLUE
@@ -202,7 +223,7 @@ module se30_machine #(
                                            // one signal, and GLUE takes the ROM's last
   wire  [3:0] ram_be;
   wire [31:0] ram_wdata;
-  wire [15:0] rom_addr;
+  wire [ROM_AW-1:0] rom_addr;
   wire        via1_sel, via2_sel, scc_sel, scsi_sel, scsi_dack, asc_sel, swim_sel, exp_sel;
   wire        scsi_drq, scsi_irq;          // the 53C80's DRQ and IRQ
   wire        scsi_hs_wait;                // GLUE holding the CPU for DRQ
@@ -227,8 +248,8 @@ module se30_machine #(
   wire        scc_irq_n, scc_w_req_n;  // the SCC's /INT; its /W//REQ A and B, wired together
   wire  [7:0] scc_rdata;
 
-  se30_glue #(.IICX(IICX)) glue (
-    .clk(clk), .c16_en(phi1), .reset_n(reset_n),
+  se30_glue #(.IICX(IICX), .ROM_AW(ROM_AW)) glue (
+    .clk(clk), .c16_en(c16_en), .reset_n(reset_n),
     .cpu_addr(cpu_addr), .cpu_as_n(cpu_as_n), .cpu_ds_n(cpu_ds_n), .cpu_rw_n(cpu_rw_n), .cpu_fc(cpu_fc),
     .cpu_siz(cpu_siz), .cpu_dout(cpu_dout), .cpu_din(cpu_din),
     .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n),
@@ -243,7 +264,7 @@ module se30_machine #(
     .fpu_sel(fpu_sel), .fpu_dsack_n(fpu_dsack_n), .fpu_rdata(fpu_rdata),
     .slot_sel(slot_sel), .slot_dsack0_n(vid_sel ? vid_dsack0_n : 1'b1), .slot_rdata(vid_dout),
     .nb_dsack_n(nb_dsack_n), .nb_rdata(nb_rdata), .nb_berr(nb_berr), .slot_be(slot_be),
-    .via1_irq_n(via1_irq_n), .via2_irq_n(via2_irq_n), .scc_irq_n(scc_irq_n), .nmi_n(nmi_n),
+    .via1_irq_n(via1_irq_n), .via2_irq_n(via2_irq_n), .scc_irq_n(scc_irq_n), .nmi_n(!nmi_req),
     .slot_irq_n(IICX ? {5'b11111, card_irq_n} : {irq6_n, 5'b11111}), .slot_irq_or_n(slot_irq_or_n),
     .overlay(overlay), .ramsiz(ramsiz), .hsync_n(hsync_n), .dbg_hs_wait(scsi_hs_wait));
 
@@ -255,7 +276,7 @@ module se30_machine #(
     .NSEL_HEX({FPU_UCODE, "ucode.nsel.hex"}),
     .CVT_HEX({FPU_UCODE, "ucode.cvt.hex"}), .CVSEL_HEX({FPU_UCODE, "ucode.cvsel.hex"}), .TADJ_HEX({FPU_UCODE, "ucode.tadj.hex"})
   ) fpu (
-    .clk(clk), .ce(phi1), .reset(!(reset_n && reset_out_n)),
+    .clk(clk), .ce(c16_en), .reset(!(reset_n && reset_out_n)), .fast(1'b0),
     .cs(fpu_sel), .rw(cpu_rw_n), .a(cpu_addr[4:0]), .din(cpu_dout), .dout(fpu_rdata),
     .dsack_n(fpu_dsack_n),
     .dbg_exop(), .dbg_clocks(), .dbg_err(), .dbg_state(), .dbg_busy(dbg_fpu));
@@ -263,7 +284,8 @@ module se30_machine #(
   // ------------------------------------------------- the memory port
   // one access a cycle, RAM or ROM by GLUE's decode; R/W is taken at the start, with ECS
   assign mem_start = ecs && mem_early;
-  assign mem_req   = ram_req || rom_req;
+  // KCLK: AS* comes out with ECS's clk, not after it; the request follows the start as today
+  assign mem_req   = (ram_req || rom_req) && !(KCLK && ecs);
   // the SIMMs map RAM (8 to 64 MB) into the SDRAM; an empty bank reads all ones. The ROM sits at word $C00000.
   wire [24:0] ram_phys;
   wire        ram_empty, ram_empty_q;
@@ -273,7 +295,7 @@ module se30_machine #(
   assign ram_rdata = mem_rdata | {32{ram_empty_q}};
 
   assign mem_we    = !rom_early && ram_we && !ram_empty;
-  assign mem_addr  = rom_early ? {4'b0011, 5'b00000, rom_addr} : ram_phys;
+  assign mem_addr  = rom_early ? {4'b0011, {(21-ROM_AW){1'b0}}, rom_addr} : ram_phys;
   assign mem_be    = ram_be;
   assign mem_wdata = ram_wdata;
   assign ram_ack   = mem_ack;
@@ -288,11 +310,13 @@ module se30_machine #(
   wire  [7:0] via1_pa_out, via1_pa_oe, via1_pb_out, via1_pb_oe;
   wire  [7:0] via2_pa_out, via2_pa_oe, via2_pb_out, via2_pb_oe;
   wire  [6:0] via1_ifr, via1_ier, via2_ifr, via2_ier;
-  wire  [7:0] via1_pa_ext = {scc_w_req_n, 7'h7F};       // PA7 SCCWREQ*; PA6-0 undriven (ALTVID, HDSEL, OVERLAY, SYNC out; PDS straps)
+  wire        iix_id = IICX && iix;      // the IIx (Guide Table 4-5: PA6 low; the ROM tells the II from the IIx by PB3): box flag 1
+  wire  [7:0] via1_pa_ext = {scc_w_req_n, !iix_id, 6'h3F};   // PA7 SCCWREQ*; PA6 the IIx's CPU.ID1 (low), else undriven; PA5-0 undriven (HDSEL, OVERLAY, SYNC out; PDS straps)
   wire  [7:0] via1_pb_ext = {4'b1111, adb_int_n, 2'b11, rtc_d};   // PB3 ADB-INT*, PB0 the clock's data; the rest undriven or outputs
   // the IIcx: IRQ*1 is slot $9's card; PB3 is open (reads 1), which with PA6's pull-up makes box flag 2
+  // (the Model option's IIx: both low, box flag 1)
   wire  [7:0] via2_pa_ext = IICX ? {2'b11, 5'b11111, card_irq_n} : {2'b11, irq6_n, 5'b11111};   // RAMSIZ undriven; IRQ*6 the video's latch; IRQ*5-1 the empty PDS
-  wire  [7:0] via2_pb_ext = IICX ? {2'b10, nb_tm, 4'b1111} : 8'b1011_0111;   // PB6 SNDEXT* tied low; PB3 low on the SE/30, open on the IIcx; PB5/PB4 the NuChip's status (the SE/30's empty PDS: high)
+  wire  [7:0] via2_pb_ext = IICX ? {2'b10, nb_tm, !iix_id, 3'b111} : 8'b1011_0111;   // PB6 SNDEXT* tied low; PB3 low on the SE/30, open on the IIcx, low on the IIx; PB5/PB4 the NuChip's status (the SE/30's empty PDS: high)
   wire  [7:0] via1_pa_pin = (via1_pa_oe & via1_pa_out) | (~via1_pa_oe & via1_pa_ext);
   wire  [7:0] via1_pb_pin = (via1_pb_oe & via1_pb_out) | (~via1_pb_oe & via1_pb_ext);
   wire  [7:0] via2_pa_pin = (via2_pa_oe & via2_pa_out) | (~via2_pa_oe & via2_pa_ext);
@@ -309,7 +333,7 @@ module se30_machine #(
   assign dbg_via   = {overlay, ramsiz, vsyncen_n, via1_ier, via1_ifr, via2_ier, via2_ifr};
 
   se30_via via1 (
-    .clk(clk), .c16_en(phi1), .reset_n(via_reset_n), .e_clk(e_clk),
+    .clk(clk), .c16_en(c16_en), .reset_n(via_reset_n), .e_clk(e_clk),
     .sel(via1_sel), .strobe(dev_strobe), .rs(dev_addr[12:9]), .rw(dev_rw), .wdata(dev_wdata),
     .rdata(via1_rdata), .irq_n(via1_irq_n),
     .pa_in(via1_pa_pin), .pa_out(via1_pa_out), .pa_oe(via1_pa_oe),
@@ -321,7 +345,7 @@ module se30_machine #(
     .dbg_ifr(via1_ifr), .dbg_ier(via1_ier));
 
   se30_via via2 (
-    .clk(clk), .c16_en(phi1), .reset_n(via_reset_n), .e_clk(e_clk),
+    .clk(clk), .c16_en(c16_en), .reset_n(via_reset_n), .e_clk(e_clk),
     .sel(via2_sel), .strobe(dev_strobe), .rs(dev_addr[12:9]), .rw(dev_rw), .wdata(dev_wdata),
     .rdata(via2_rdata), .irq_n(via2_irq_n),
     .pa_in(via2_pa_pin), .pa_out(via2_pa_out), .pa_oe(via2_pa_oe),
@@ -351,7 +375,7 @@ module se30_machine #(
                     kbd_dbg[15:12], mouse_dbg[15:12], kbd_dbg[11:4], adb_falls, 6'd0};
 
   se30_adb_xcvr xcvr (
-    .clk(clk), .c16_en(phi1), .c3m_en(c3m_en), .reset_n(via_reset_n),
+    .clk(clk), .c16_en(c16_en), .c3m_en(c3m_en), .reset_n(via_reset_n),
     .pm_we(adb_pm_we), .pm_waddr(adb_pm_waddr), .pm_wdata(adb_pm_wdata),
     .st0(via1_pb_pin[4]), .st1(via1_pb_pin[5]), .int_n(adb_int_n), .sclk(adb_sclk),
     .via_cb2_out(via1_cb2_out), .via_cb2_oe(via1_cb2_oe), .dio(adb_dio),
@@ -376,7 +400,7 @@ module se30_machine #(
   // ------------------------------------------------------------- ASC
   // the Apple Sound Chip: SNDINT* to VIA2 CB1; RESET* as the VIAs
   se30_asc asc (
-    .clk(clk), .c16_en(phi1), .reset_n(via_reset_n),
+    .clk(clk), .c16_en(c16_en), .reset_n(via_reset_n),
     .sel(asc_sel), .strobe(dev_strobe), .rw(dev_rw), .addr(dev_addr[11:0]), .wdata(dev_wdata),
     .rdata(asc_rdata), .irq_n(asc_irq_n), .audio_l(audio_l), .audio_r(audio_r), .dbg(dbg_asc));
 
@@ -391,7 +415,7 @@ module se30_machine #(
   assign dbg_swim = {swim_dbg, fdhd_dbg};
 
   se30_swim swim (
-    .clk(clk), .c16_en(phi1), .reset_n(via_reset_n),
+    .clk(clk), .iixx(1'b0), .c16_en(c16_en), .reset_n(via_reset_n),
     .sel(swim_sel), .strobe(dev_strobe), .rs(dev_addr[12:9]), .wdata(dev_wdata), .rdata(swim_rdata),
     .ph_out(swim_ph), .ph_oe(swim_ph_oe), .ph_in(swim_ph_pin),
     .enbl1_n(enbl1_n), .enbl2_n(enbl2_n), .sense(swim_sense),
@@ -399,10 +423,11 @@ module se30_machine #(
     .dbg(swim_dbg), .dbg_vread(dbg_swim_vread));
 
   se30_fdhd fdhd_int (
-    .clk(clk), .c16_en(phi1), .reset_n(reset_n),
+    .clk(clk), .c16_en(c16_en), .reset_n(reset_n),
     .enbl_n(enbl1_n), .ph(swim_ph_pin), .sel(via1_pa_pin[5]),
     .sense(fdhd_sense), .disk_in(disk_in), .eject(disk_eject),
     .cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid), .trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
+    .moof_cells(moof_cells), .moof_period(moof_period),
     .hd(disk_hd), .wprot(disk_wprot), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
     .trk_we(trk_we), .trk_wbit(trk_wbit), .trk_cells(trk_cells),
     .arc_done(arc_done), .arc_side(arc_side), .arc_start(arc_start), .arc_end(arc_end), .arc_whole(arc_whole),
@@ -411,10 +436,11 @@ module se30_machine #(
   // the external drive is a build option: EXT_DRIVE = 0 leaves the DB-19 empty (its RD reads 1)
   generate if (EXT_DRIVE) begin : ext
     se30_fdhd fdhd_ext (
-      .clk(clk), .c16_en(phi1), .reset_n(reset_n),
+      .clk(clk), .c16_en(c16_en), .reset_n(reset_n),
       .enbl_n(enbl2_n), .ph(swim_ph_pin), .sel(via1_pa_pin[5]),
       .sense(fdhd2_sense), .disk_in(disk2_in), .eject(disk2_eject),
       .cyl(disk2_cyl), .trk_cyl(trk2_cyl), .trk_valid(trk2_valid), .trk_addr(trk2_addr), .trk_side(trk2_side), .trk_bit(trk2_bit),
+      .moof_cells(moof2_cells), .moof_period(moof2_period),
       .hd(disk2_hd), .wprot(disk2_wprot), .wrreq_n(swim_wrreq_n), .wrdata(swim_wrdata),
       .trk_we(trk2_we), .trk_wbit(trk2_wbit), .trk_cells(trk2_cells),
       .arc_done(arc2_done), .arc_side(arc2_side), .arc_start(arc2_start), .arc_end(arc2_end), .arc_whole(arc2_whole),
@@ -493,7 +519,7 @@ module se30_machine #(
     assign dbg_tr_data = 64'd0; assign dbg_tr_wptr = 10'd0;
     assign vid_sel = slot_sel && (cpu_addr[31:24] == 8'hFE);
     se30_video #(.DECLROM_HEX(DECLROM_HEX), .V_TOTAL(V_TOTAL)) video (
-      .clk(clk), .c16_en(phi1), .reset_n(reset_n),
+      .clk(clk), .c16_en(c16_en), .reset_n(reset_n),
       .declrom_we(declrom_we), .declrom_waddr(declrom_waddr), .declrom_wdata(declrom_wdata),
       .sel(vid_sel), .as_n(cpu_as_n), .ds_n(cpu_ds_n), .rw(cpu_rw_n), .addr(cpu_addr[16:0]),
       .din(dev_wdata), .dout(vid_dout), .dsack0_n(vid_dsack0_n),
@@ -504,7 +530,7 @@ module se30_machine #(
 
   // ------------------------------------------------------------ SCSI
   // the 53C80 on GLUE's SCSI* ($50010000) and SCSIDACK* ($50012000, and $50006000 once DRQ is up)
-  wire scsi_stb = dev_strobe && phi1 && (scsi_sel || scsi_dack);
+  wire scsi_stb = dev_strobe && c16_en && (scsi_sel || scsi_dack);
   se30_scsi #(.CDROM_EN(CDROM_EN)) scsi (
     .clk(clk), .reset_n(via_reset_n), .sys_reset_n(reset_n),
     .cs(scsi_sel), .dack(scsi_dack), .rd(scsi_stb && dev_rw), .wr(scsi_stb && !dev_rw),
@@ -518,9 +544,9 @@ module se30_machine #(
 
   // ------------------------------------------------------------ SCC
   // the 8530 on GLUE's SCCEN* ($50004000): A1 is A/B, A2 is D/C; its reset is the core's power-on
-  wire scc_stb = dev_strobe && phi1 && scc_sel;
+  wire scc_stb = dev_strobe && c16_en && scc_sel;
   se30_scc scc (
-    .clk(clk), .c16_en(phi1), .c3m_en(c3m_en), .reset_n(reset_n),
+    .clk(clk), .c16_en(c16_en), .c3m_en(c3m_en), .reset_n(reset_n),
     .stb(scc_stb), .rd(dev_rw), .a1(dev_addr[1]), .a2(dev_addr[2]), .wdata(dev_wdata), .rdata(scc_rdata),
     .irq_n(scc_irq_n),
     .vsync(via1_pa_pin[3]), .w_req_n(scc_w_req_n),

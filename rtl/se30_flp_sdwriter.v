@@ -1,6 +1,8 @@
 // se30_flp_sdwriter.v - the image's written blocks back to the SD card, write-through: a queue
 // of file blocks each commit touched, read back from SDRAM and written over hps_io (after MacLC's
 // floppy_sd_writer).
+// MOOF commits already name the file block. The first also queues block
+// 0, clearing the optional CRC before changed track data reaches the card.
 
 `timescale 1ns/1ps
 
@@ -18,10 +20,11 @@ module se30_flp_sdwriter #(
   input             dc42,              // a DiskCopy 4.2 container (84-byte header)
   input             img_tags,          // it carries tags
   input             img_800k,          // its data region is 819,200 bytes (else 409,600)
-  input      [12:0] file_blks,         // the file's blocks, the partial last one counted
+  input             moof,              // commit names a file block directly
+  input      [13:0] file_blks,         // up to 8192 blocks, counting the partial last one
 
-  input             cm_done,           // the decoder committed image block cm_blk
-  input      [11:0] cm_blk,           // (12 bits: a 1.44 MB image's 2,880 blocks)
+  input             cm_done,           // the decoder or track buffer committed cm_blk
+  input      [12:0] cm_blk,
   output            cm_ready,          // there is room for a commit's blocks
 
   input             flush_req,         // one clock: the drive's eject
@@ -60,19 +63,20 @@ module se30_flp_sdwriter #(
   end
 
   // a commit's blocks, pushed one a clock: data, its spill, the tags, theirs
-  reg   [2:0] ps;                      // 0 idle, 1-4 the four candidates
-  reg  [11:0] pn;                      // the image block being pushed
+  reg   [2:0] ps;                      // 0 idle, 1-4 sector candidates, 5 MOOF header
+  reg  [12:0] pn;                      // the image block being pushed
   reg  [12:0] last_pushed;
   reg         any_pushed;
-  wire [19:0] t_off  = (img_800k ? 20'd819200 : 20'd409600) + {pn, 3'b000} + {pn, 2'b00} + 20'd84;  // tags' file offset
+  wire [19:0] t_off  = (img_800k ? 20'd819200 : 20'd409600) + {pn[11:0], 3'b000} + {pn[11:0], 2'b00} + 20'd84;
   wire [19:0] t_end  = t_off + 20'd11;
   reg  [12:0] cand;
   reg         cand_ok;
   always @* begin
     case (ps)
-      3'd1:    begin cand = {1'b0, pn};           cand_ok = 1'b1;     end
-      3'd2:    begin cand = {1'b0, pn} + 13'd1;   cand_ok = dc42;     end
+      3'd1:    begin cand = pn;                 cand_ok = 1'b1;     end
+      3'd2:    begin cand = pn + 13'd1;         cand_ok = dc42;     end
       3'd3:    begin cand = t_off[19:9];          cand_ok = img_tags; end
+      3'd5:    begin cand = 13'd0;              cand_ok = 1'b1;     end
       default: begin cand = t_end[19:9];          cand_ok = img_tags; end
     endcase
   end
@@ -112,12 +116,12 @@ module se30_flp_sdwriter #(
 
   wire        hdr_src  = dc42 && (cur == 13'd0) && (w < 9'd42);
   wire [23:0] pay_word = {3'd0, cur, w[7:0]} - (dc42 ? 24'd42 : 24'd0);
-  wire        head_ok  = (q_head < file_blks);
+  wire        head_ok  = ({1'b0, q_head} < file_blks);
   wire [31:0] add      = (s_tags ? tsum : dsum) + {16'd0, mem_rdata};
   wire [20:0] d_words  = dsize[21:1];
   wire [20:0] t_words  = (tsize > 32'd12) ? tsize[21:1] - 21'd6 : 21'd0;   // the tags past the first 12 bytes
 
-  assign busy = (pst != P_IDLE) || !empty || flush_pending || (ps != 3'd0);
+  assign busy = (pst != P_IDLE) || !empty || flush_pending || (ps != 3'd0) || push;
 
   always @(posedge clk or negedge reset_n) begin
     if (!reset_n) begin
@@ -134,13 +138,17 @@ module se30_flp_sdwriter #(
 
       // ── the commits' blocks into the queue ──
       if (push) wr_ptr <= wr_ptr + 1'b1;
-      if (cm_done && ps == 3'd0 && write_ok) begin pn <= cm_blk; ps <= 3'd1; end
+      if (cm_done && ps == 3'd0 && write_ok) begin
+        pn <= cm_blk;
+        ps <= (moof && !any_pushed) ? 3'd5 : 3'd1;
+      end
       else if (ps != 3'd0) begin
         // a block equal to the last one queued is skipped only while that one still waits in the queue
         if (cand_ok && !(any_pushed && cand == last_pushed && (count != 0 || push))) begin
           push <= 1; push_blk <= cand; last_pushed <= cand; any_pushed <= 1;
         end
-        ps <= (ps == 3'd4) ? 3'd0 : ps + 1'b1;
+        if (ps == 3'd5) ps <= 3'd1;
+        else ps <= (moof || ps == 3'd4) ? 3'd0 : ps + 1'b1;
       end
 
       if (flush_req && dc42 && (dirty || !empty || pst != P_IDLE || ps != 3'd0))
@@ -175,7 +183,10 @@ module se30_flp_sdwriter #(
         P_REQ: begin
           if (!mem_ack) mem_req <= 1;        // never over a stale acknowledge
           if (mem_req && mem_ack) begin
-            blk_wa <= w[7:0]; blk_wd <= mem_rdata; blk_we <= 1;
+            blk_wa <= w[7:0]; blk_we <= 1;
+            // MOOF defines a zero CRC as absent. Queue this header before
+            // the first changed track block and preserve all other bytes.
+            blk_wd <= (moof && cur == 0 && w[8:1] == 8'd2) ? 16'd0 : mem_rdata;
             mem_req <= 0; pst <= P_TURN;
           end
         end

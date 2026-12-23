@@ -209,6 +209,12 @@ No known software uses these forms.
   word loads a junk PC and halts by an address error, and a fault on a middle long is a bus error
   instead of the halt. Only an RTE whose own frame is unreadable (a faulting supervisor stack)
   sees it; no known system has one.
+- **Level 7 is taken on the level, not the transition.** The 68030 takes a level-7 (NMI) request
+  once each time the request rises to 7 from a lower level (UM 8.1.9); this kernel takes it at
+  every instruction boundary for as long as the request stays at 7. Our cores hold the interrupt
+  button's request from its press to the level-7 acknowledge, so a press gives one interrupt. **A
+  machine that holds IPL at 7 (a debugger switch wired straight to the pins) re-enters its NMI
+  handler until the request is lowered.**
 - A trace owed by an RTE under T0 (trace on change of flow) whose own replayed write faults
   late is taken after the second handler and names the replayed instruction. The UM does not
   say what the 68030 does here; only a bus-error handler that sets T0 itself can reach it.

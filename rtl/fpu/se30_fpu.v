@@ -13,11 +13,14 @@ module se30_fpu #(
   parameter NSEL_HEX  = "ucode.nsel.hex",
   parameter CVT_HEX   = "ucode.cvt.hex",    // the CU's conversion times
   parameter CVSEL_HEX = "ucode.cvsel.hex",  // ... which of them an entry uses
+  parameter SHORTP    = 0,                  // 1: the APU's short paths (the IIci)
+  parameter FAST      = 0,                  // 1: no 68882 times (the IIci's Speed Fast; or the fast input)
   parameter TADJ_HEX  = "ucode.tadj.hex"    // the APU's clocks' adjustment
 ) (
   input             clk,
   input             ce,            // C16M: the FPU clock's rising edge is the clk edge with ce
   input             reset,
+  input             fast,          // Speed Fast at run time (static, set during reset; 0 on the SE/30 and IIcx)
 
   input             cs,
   input             rw,
@@ -36,6 +39,7 @@ module se30_fpu #(
   `include "se30_fpu_fn.vh"
 
   localparam [79:0] FP_NAN = 80'h7FFF_FFFFFFFFFFFFFFFF;
+  wire              fx = FAST || fast;   // no 68882 times (static)
   localparam [2:0]  TZERO  = `TAG_ZERO;
 
   // -- the APU and the register file's port B (the CU's) ----------------------
@@ -107,8 +111,8 @@ module se30_fpu #(
     .word(u_word), .tag(u_tag), .snan(u_snan), .den(u_den), .neg(u_neg));
 
   se30_fpu_apu #(.UROM_HEX(UROM_HEX), .NROM_HEX(NROM_HEX), .ENTRY_HEX(ENTRY_HEX),
-                 .KROM_HEX(KROM_HEX), .NSEL_HEX(NSEL_HEX), .TADJ_HEX(TADJ_HEX)) apu (
-    .clk(clk), .reset(reset), .ce(ce),
+                 .KROM_HEX(KROM_HEX), .NSEL_HEX(NSEL_HEX), .TADJ_HEX(TADJ_HEX), .FAST(FAST), .SHORTP(SHORTP)) apu (
+    .clk(clk), .reset(reset), .ce(ce), .fast(fx),
     .start(apu_start), .abort(apu_abort), .entry_idx(apu_idx), .cmd(acmd),
     .cu_word(zero_src ? 86'd0 : u_word), .cu_tag(zero_src ? TZERO : u_tag),
     .cu_snan(zero_src ? 1'b0 : u_snan), .cu_den(zero_src ? 1'b0 : u_den),
@@ -426,15 +430,15 @@ module se30_fpu #(
   localparam signed [9:0] K_REG = -10'sd8, K_S = -10'sd3, K_D = 10'sd1, K_X = 10'sd9, K_INT = -10'sd11;
   // a monadic operation's memory source: 2 clocks below the dyadic heads; an integer's hold 6 more
   localparam signed [9:0] K_MONO = 10'sd2, K_INTM = 10'sd2;
-  localparam [8:0] INT_PRE = 9'd6;  // an integer's CU time before the hand-off (its head: 21)
+  wire       [8:0] INT_PRE = fx ? 9'd0 : 9'd6;  // an integer's CU time before the hand-off (its head: 21)
   // a packed source's hold from the APU's start (Table 8-3: H + T + 69), the MPU held
-  localparam [8:0] P_HOLD = 9'd54;
-  localparam [3:0] D_REG = 4'd4;   // a register source's hand-off (Table 8-3: total = H + T + 4)
-  localparam [3:0] D_MEM = 4'd1;   // an S, D or X source's (total = H + T + 1)
+  wire       [8:0] P_HOLD = fx ? 9'd0 : 9'd54;
+  wire       [3:0] D_REG = fx ? 4'd0 : 4'd4;   // a register source's hand-off (Table 8-3: total = H + T + 4)
+  wire       [3:0] D_MEM = fx ? 4'd0 : 4'd1;   // an S, D or X source's (total = H + T + 1)
   // the CU's own moves' times (Table 8-3: FMOVE to FPn 21/34/40/46, to
   // memory 38/44/50), counted from the operand's arrival - the CU busy
-  localparam [7:0] M_RR = 8'd11, M_S = 8'd19, M_D = 8'd21, M_X = 8'd23,
-                   MO_S = 8'd19, MO_D = 8'd21, MO_X = 8'd23;
+  wire       [7:0] M_RR = fx ? 8'd0 : 8'd11, M_S = fx ? 8'd0 : 8'd19, M_D = fx ? 8'd0 : 8'd21, M_X = fx ? 8'd0 : 8'd23,
+                   MO_S = fx ? 8'd0 : 8'd19, MO_D = fx ? 8'd0 : 8'd21, MO_X = fx ? 8'd0 : 8'd23;
   function [7:0] m_in;  input [2:0] f; m_in  = (f == 3'd1) ? M_S  : (f == 3'd5) ? M_D  : M_X;  endfunction
   function [7:0] m_out; input [2:0] f; m_out = (f == 3'd1) ? MO_S : (f == 3'd5) ? MO_D : MO_X; endfunction
   function signed [9:0] cvk;
@@ -805,7 +809,7 @@ module se30_fpu #(
                 end
           4'd8: cv_st <= 4'd10;                                 // (cvt_q follows the tags)
           4'd10: begin                                          // Table 8-13's time and the format's rest
-                  cv_T <= ($signed({2'b00, cvt_q}) + cvk(cu_cmd, cvsel_q[3:0]) < 0) ? 8'd0
+                  cv_T <= (fx || $signed({2'b00, cvt_q}) + cvk(cu_cmd, cvsel_q[3:0]) < 0) ? 8'd0
                         : cvt_q + cvk(cu_cmd, cvsel_q[3:0]);
                   cv_st <= 4'd9;
                 end
