@@ -24085,6 +24085,37 @@ strike what is done).** Each on a scratch copy of the image unless noted.
     **DONE (Daniel, 2026-12-20): the released IIci (20261125) shows the
     streaks too** - long-standing on the IIci, not a regression. Open,
     cosmetic; after the release (pre-release rule: Mac-affecting bugs only).
+    **GONE AGAIN (Daniel, 2026-12-23): no streaks on rc3 (941cc76) at
+    Speed Standard AND Fast, nor on the release build MacIIci_rel.rbf
+    (MacSE30_rc e30b435+, md5 e5b6541d, same logic as rc3).** Closed like
+    the IIcx's: cause never identified. IF THEY RETURN, start here:
+    - BUILDS SEEN (all in output_files/, md5s in sim/iici_build.log; the
+      ascal figure = the worst ascal path in sta_corners_<label>.log):
+        20261125 release (MacIIci_release tree)   ascal -0.020   STREAKS
+        moof2  17ae933 (12-19)                    ascal +0.005   streaks? (*)
+        nmi1   43676cf (12-20)                    ascal -0.176   STREAKS
+        rgb12  178a4e5  model10 c7710dd  sdrfix 783850b  rc1 08ad405
+        rc2 a6c359b                               NOT BOARD-CHECKED for it
+        rc3    941cc76 (12-22)                    ascal -0.256   none (Std+Fast)
+        rel    = rc3 + comments (12-23)           ascal -0.178   none
+      (*) the 12-20 note says "nmi1/moof builds"; which one is unclear.
+    - NOT ascal (checked 2026-12-23): rc3 has the worst ascal failure and
+      no streaks, moof2 met ascal; ascal only scales HDMI and would give
+      random, temperature-dependent pixels, not 8 fixed streaks 160 px
+      apart (IIcx 5 x 128 px) = a frame-buffer row drawn at one depth and
+      scanned at another. To rule it out outright: watch the analogue
+      VGA / direct video (bypasses ascal) on a build that shows them.
+    - NOT speed: rc3 clean at both Standard and Fast.
+    - BISECT WITHOUT COMPILING: the archived rbfs between nmi1 (streaks)
+      and rc3 (none) - rgb12, model10, sdrfix, rc1, rc2 - each one A/UX
+      boot (~5 min). Candidates in that range: 178a4e5 (the RBV video side,
+      most likely: depth/scan), 783850b / a6c359b / 941cc76 (SDRAM pin
+      timing: when VRAM reads and writes reach the pins); c7710dd and
+      08ad405 (Model option, menu) should not matter.
+    - MAME maciici (aux31.chd, headless, C:\temp\Mac\mame\iicichk\,
+      top_cmp.png) draws a clean grey in both grey spells: no streaks.
+    - Screenshots: IIcx 20261019_112015-screen.png, IIci
+      20261220_125458-screen.png (C:\temp\Mac\Screenshots).
 15. **A/UX's "System Software" figure, SE/30 against IIcx** (Daniel,
     2026-10-24; AFTER THE RELEASE - "interesting, but almost certainly not
     a bug"): the same image shows ~5 MB on the SE/30, 6-7 MB on the IIcx.
