@@ -100,7 +100,7 @@ localparam CONF_STR = {
 	"P1,Audio & Video;",
 	"P1-;",
 	"P1O[19:18],Monitor,640x480 RGB,Portrait 640x870,512x384 RGB;",
-	"P1D2O[16:15],Portrait rotated,No,Clockwise,Anticlockwise;",
+	"D2P1O[16:15],Portrait rotated,No,Clockwise,Anticlockwise;",
 	"P1O[2:1],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1O[9:8],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
 	"P2,Advanced;",
