@@ -19,7 +19,8 @@ See [Lineage and thanks](#lineage-and-thanks) for the people whose work this bui
 ### Working
 
 - Boots **System 6.0.5, 6.0.8, 7.1 and 7.5.5** from floppy or SCSI, in 24-bit or 32-bit mode
-  (the IIci is tested with 7.1 and 7.5.5)
+  (the IIci is tested with 7.1, 7.5.5 and 7.6.1);
+  the SE/30 and IIcx stop at 7.5.5: 7.6 needs a 32-bit clean ROM, and theirs are not
 - Runs **A/UX 3.1**, Apple's Unix, with its X11 clients (see [A/UX](#aux))
 - Runs **NetBSD 11.1** (mac68k) with its SBC kernels (see [NetBSD](#netbsd))
 - **68030 CPU with PMMU and caches**, timed to match a real machine: 15.67 MHz on the SE/30 and
