@@ -60,7 +60,11 @@
 //
 // BUS ERROR (S 6.1.2): 16 us of AS* with no acknowledge for $00000000-
 //   $5FFFFFFF and $F0000000-$F0FFFFFF, 654 us for the rest (the NuChip's
-//   own timeout is shorter).  FC = 7 never.
+//   own timeout is shorter).  FC = 7 never, except the 68882's space with
+//   no FPU fitted (fpu_en 0, the IIsi's FPU option): 16 us, and the 68030
+//   takes the bus error on a coprocessor access as an F-line (UM 10.1).
+//   READING: the IIsi's own termination of that access (its developer
+//   note is not here) - the 16 us timer is the MDU's.
 //
 // INTERRUPTS (G Table 3-5): NMI 7, SCC 4, RBV 2, VIA1 1, autovectored.
 
@@ -77,6 +81,7 @@ module iici_mdu #(
 ) (
   input         clk,
   input         fast,                  // the IIxx at run time (the IIci's Model option, latched at reset): as FAST, with REC 0 and VB 1
+  input         fpu_en,                // the 68882 fitted (0: the IIsi without one - its space bus-errors)
   input         cpu_en,                // one clk per CPU clock
   input         reset_n,               // power-on reset (the overlay's)
   output reg    c16_en,                // 15.6672 MHz average
@@ -175,7 +180,9 @@ module iici_mdu #(
   reg        ovl;
   assign overlay = ovl;
   wire       fc7    = (cpu_fc == 3'd7);
-  wire       d_fpu  = fc7 && (cpu_addr[19:13] == 7'b0010_001);
+  wire       cp1    = fc7 && (cpu_addr[19:13] == 7'b0010_001);   // the 68882's interface registers (CpID 1)
+  wire       d_fpu  = cp1 && fpu_en;
+  wire       d_nocp = cp1 && !fpu_en;                            // no FPU: the 16 us bus error
   wire       low_sp = (cpu_addr[31:30] == 2'b00);
   // S Figure 7: bank A $00000000-$03FFFFFF, bank B $04000000-$07FFFFFF; $08000000-$3FFFFFFF "is not used
   // by the MDU" (a bus error, S p.20); the ROM $40000000-$41FFFFFF, $42000000-$4FFFFFFF expansion ROM space
@@ -523,7 +530,7 @@ module iici_mdu #(
       if (as_cnt >= T_BERR1 - 1'b1) berr_r <= 1;
     end
   wire berr2 = (as_cnt == T_BERR2);
-  assign berr = (berr_r && sys_as && !acked) || (d_slot && (nb_berr || berr2));
+  assign berr = (berr_r && (sys_as || (!cpu_as_n && d_nocp)) && !acked) || (d_slot && (nb_berr || berr2));
 
   // ------------------------------------------------------- interrupts
   assign ipl_n = !nmi_n      ? 3'b000 :

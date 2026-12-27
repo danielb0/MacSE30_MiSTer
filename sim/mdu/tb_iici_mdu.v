@@ -47,6 +47,7 @@ module tb_iici_mdu;
   reg   [1:0] siz = 0;
   reg   [1:0] bank_a = 2'd3, bank_b = 2'd3;
   reg         drq = 1;
+  reg         fpu_en = 1;                // the 68882 fitted (the IIsi's FPU option)
   reg   [3:0] irq = 4'hF;                // {nmi, scc, rbv, via1}, active low
   wire [31:0] din;
   wire  [1:0] dsack_n;
@@ -70,7 +71,7 @@ module tb_iici_mdu;
   wire        overlay;
 
   iici_mdu mdu (
-    .clk(clk), .fast(1'b0), .cpu_en(phi2), .reset_n(reset_n), .c16_en(c16_en),
+    .clk(clk), .fast(1'b0), .fpu_en(fpu_en), .cpu_en(phi2), .reset_n(reset_n), .c16_en(c16_en),
     .cpu_addr(a), .ecs(ecs), .cpu_as_n(as_n), .cpu_rw_n(rw_n), .cpu_fc(fc), .cpu_siz(siz), .cpu_dout(dout),
     .cpu_din(din), .dsack_n(dsack_n), .berr(berr), .ipl_n(ipl_n), .cbreq(cbreq), .cback(cback),
     .bank_a(bank_a), .bank_b(bank_b),
@@ -308,6 +309,15 @@ module tb_iici_mdu;
     irq = 4'b1000; #1 check(ipl_n == 3'b011, "SCC level 4");
     irq = 4'b0000; #1 check(ipl_n == 3'b000, "NMI level 7");
     irq = 4'hF;
+
+    // 11: the 68882's space (FC 7, CpID 1 at $22000): with an FPU, never the MDU's bus error (the FPU answers;
+    // here it never does, so the cycle runs out); with none (the IIsi's option), the 16 us bus error
+    fc = 3'd7;
+    cyc(32'h00022000, 1, 0, 0); check(!got_berr && len < 0, "FPU fitted: its space never bus-errors (FC 7)");
+    fpu_en = 0;
+    cyc(32'h00022000, 1, 0, 0); check(got_berr && len >= 396 && len <= 408, "no FPU: its space bus-errors after 16 us (an F-line, UM 10.1)");
+    cyc(32'h00024000, 1, 0, 0); check(!got_berr && len < 0, "no FPU: another coprocessor's space (CpID 2) still never bus-errors");
+    fpu_en = 1; fc = 3'd5;
 
     if (fails == 0) $display("==== PASS: %0d checks - the MDU as the plan's THE MDU", pass);
     else $display("==== FAIL: %0d failures, %0d passes", fails, pass);
