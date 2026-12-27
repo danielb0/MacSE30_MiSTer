@@ -83,8 +83,10 @@ folder:
 |---|---|---|
 | `boot0.rom` | the 256 KB SE/30 ROM (checksum `$97221136`) | SE/30, IIcx |
 | `boot0.rom` | the 512 KB Macintosh IIci ROM (checksum `$368CADFE`) | IIci |
+| `boot0.rom` | the 512 KB Macintosh IIsi ROM (checksum `$36B7FB6C`) | IIsi |
 | `boot1.rom` | the 8 KB video declaration ROM | SE/30 |
-| `boot2.rom` | the 1 KB ADB transceiver firmware (342S0440-B); without it the keyboard and mouse do not work | all three |
+| `boot2.rom` | the 1 KB ADB transceiver firmware (342S0440-B); without it the keyboard and mouse do not work | SE/30, IIcx, IIci |
+| `boot2.rom` | the 4352-byte Egret firmware (344S0100, or the later 341S0851); without it the Mac does not start | IIsi |
 | `boot3.rom` | the 4 KB declaration ROM of the Macintosh II Video Card (342-0008-A) | IIcx |
 
 The IIci's `boot0.rom` is a different ROM from the SE/30's: keep each in its own core's folder.
@@ -226,9 +228,23 @@ floppy controller run faster too, for software that does not depend on timing.
 
 **Cache card** fits Apple's RAM cache card (32 KB, or a 128 KB card) or leaves the slot empty.
 
+## Macintosh IIsi
+
+Meauxdal's core. The IIsi is the IIci's board at 20 MHz, with Apple's Egret microcontroller in place of the
+ADB transceiver and the clock chip. `MacIIsi.qpf` builds it from the IIci's files with `MACIISI` set. Egret runs
+Apple's own firmware on a 68HC05: it holds the keyboard and mouse, the clock, the PRAM and the power, and starts
+the 68030.
+
+**Memory** is 1 MB on the board plus the SIMMs, as on the real machine: 2 or 5 MB on any module, 17 MB as well on
+a 64 MB module or larger. The built-in video uses the 1 MB on the board, so programs loaded there run slower than
+in the SIMMs, as on a real IIsi. System 7.5 needs 5 MB.
+
+**FPU** fits the 68882 of Apple's adapter card, or leaves it out, as on most IIsi machines. There is no cache card.
+The sound input is not included.
+
 ## Power
 
-On the IIcx and IIci, Shut Down turns the Mac off, leaving a dark screen. The OSD's reset turns it on
+On the IIcx, IIci and IIsi, Shut Down turns the Mac off, leaving a dark screen. The OSD's reset turns it on
 again (so does a keyboard's Power key, on the few keyboards that have one). With the
 OSD's **Power switch** set to **Locked on**, Shut Down restarts the Mac instead, as with the
 rear switch locked on.
@@ -240,7 +256,7 @@ chime to start System 7 with extensions off.
 
 ## Building
 
-Quartus Prime 17.0.2 Lite: open `MacSE30.qpf`, `MacIIcx.qpf` or `MacIIci.qpf` and compile
+Quartus Prime 17.0.2 Lite: open `MacSE30.qpf`, `MacIIcx.qpf`, `MacIIci.qpf` or `MacIIsi.qpf` and compile
 (`MacIIxx.qsf`, dev only: the IIci with Speed fixed at Fast). The 68882 microcode in `rtl/fpu/ucode` is built from
 `tools/fpu_ucode/ucode` with `tools/fpu_ucode/asm.py`.
 
@@ -251,6 +267,7 @@ bash scripts/setup_env.sh                               # once: creates scripts/
 QUARTUS_REVISION=MacSE30 bash scripts/build_only.sh     # full compile -> output_files/MacSE30.rbf and a status summary
 QUARTUS_REVISION=MacIIcx bash scripts/build_only.sh     # the IIcx -> output_files/MacIIcx.rbf
 QUARTUS_REVISION=MacIIci bash scripts/build_only.sh     # the IIci -> output_files/MacIIci.rbf
+QUARTUS_REVISION=MacIIsi bash scripts/build_only.sh     # the IIsi -> output_files/MacIIsi.rbf
 ```
 
 `build_only.sh --check` runs Analysis & Synthesis only. The build never touches a MiSTer;
@@ -279,8 +296,8 @@ several peripheral modules come from Dani Sarfati's
 [MacLC_MiSTer](https://github.com/MiSTer-devel/MacLC_MiSTer) and Sorgelig's
 [MacPlus_MiSTer](https://github.com/MiSTer-devel/MacPlus_MiSTer), which descends from Steve
 Chamberlin's [Plus Too](http://www.bigmessowires.com/plus-too/); each file records where it
-came from. Meauxdal wrote the MOOF floppy-image support, and the OSD menu follows the layout
-of Meauxdal's LC 475 core. Bolle's reproduction of the SE/30 video PALs and the `macse30mlb` schematic
+came from. Meauxdal wrote the MOOF floppy-image support and the Macintosh IIsi, whose Egret runs on
+Ulrich Riedel's 68HC05 core, and the OSD menu follows the layout of Meauxdal's LC 475 core. Bolle's reproduction of the SE/30 video PALs and the `macse30mlb` schematic
 redraw made the video and GLUE readable.
 
 ## Licence
