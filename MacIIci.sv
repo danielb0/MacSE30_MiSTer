@@ -5,6 +5,9 @@
 //  reset, the ROM downloads, the floppy's image chain, the PRAM image, the
 //  SDRAM controller and the video, upright or rotated.
 //
+//  MACIISI (MacIIsi.qsf): the Macintosh IIsi, the same board at 20 MHz with
+//  Egret, 1 MB on the board and no cache card.
+//
 //  Copyright (C) 2026 Daniel Baum
 //
 //  This program is free software; you can redistribute it and/or modify it
@@ -58,8 +61,17 @@ assign BUTTONS   = 0;
 // takes effect at once.  Speed Fast: every speed restraint off - the CPU unpaced, the MDU's fast memory,
 // the 68882 without its clock padding, the SWIM's polls; latched at reset, like the monitor.
 localparam IIXX = 0;
+`ifdef MACIISI
+localparam IISI = 1;
+`else
+localparam IISI = 0;
+`endif
 localparam CONF_STR = {
+`ifdef MACIISI
+	"MACIISI;;",
+`else
 	"MACIICI;;",
+`endif
 	// the media, the machine, then the Audio & Video and Advanced pages (the layout of Meauxdal's LC 475 core);
 	// "Changes pending" while a setting taken at reset (Speed, Memory, Cache card, Monitor, Wipe PRAM) differs
 	"-;",
@@ -70,9 +82,15 @@ localparam CONF_STR = {
 	"S0,DSKIM*DC*MO*,Mount Internal Floppy;",
 	"-;",
 	"O[20],Speed,Standard,Fast;",
+`ifdef MACIISI
+	"h0O[21],Memory,2 MB,5 MB;",
+	"h1O[22:21],Memory,2 MB,5 MB,17 MB;",
+	"O[23],FPU,68882,None;",
+`else
 	"h0O[21],Memory,4 MB,16 MB;",
 	"h1O[22:21],Memory,4 MB,8 MB,16 MB,32 MB;",
 	"O[14:13],Cache card,None,32 KB,128 KB;",
+`endif
 	"-;",
 	"P1,Audio & Video;",
 	"P1-;",
@@ -190,6 +208,7 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1), .VDNUM(6)) hps_io
 ///////////////////////   CLOCKS   ///////////////////////////////
 // clk_sys 50 MHz; clk_mem 100 MHz and its three shifted copies for the SDRAM; clk_k 25 MHz, the
 // CPU clock; clk_vid, the RBV's video.  phi2: the clk_sys clock after a clk_k rising edge.
+// The IIsi: 40, 80 and 20 MHz.
 
 wire clk_sys, clk_mem, clk_sdc, clk_capa, clk_capb, clk_k, clk_vid, pll_locked;
 pll_iici pll
@@ -256,30 +275,50 @@ wire  [1:0] mon_osd = (status[19:18] == 2'd3) ? 2'd0 : status[19:18];
 wire        settings_pending;
 assign      menumask = {12'd0, settings_pending, mon_osd != 2'd1, big, !big};
 wire        iixx_osd = IIXX || status[20];
-wire  [1:0] cache_osd = (status[14:13] == 2'd3) ? 2'd0 : status[14:13];
+wire  [1:0] cache_osd = (IISI || status[14:13] == 2'd3) ? 2'd0 : status[14:13];
 // Memory: bits 22:21, 4 / 8 / 16 / 32 MB (a 32 MB module: bit 21, 4 / 16 MB); bits 11:10 retired, so an old
 // saved choice is not read as another size.  mem_osd is the code the banks are set from.
+`ifdef MACIISI
+// The IIsi: 2 / 5 / 17 MB (no 1 MB: never sold, and System 6.0.8 does not start in it); a 32 MB module:
+// 2 / 5 MB.  1 MB on the board, the SIMMs in bank B.
+wire  [1:0] mem_osd = !big ? {1'b0, status[21]} : (status[22:21] == 2'd3) ? 2'd0 : status[22:21];
+`else
 wire  [1:0] mem_osd = !big ? (status[21] ? 2'd0 : 2'd1) :
                       (status[22:21] == 2'd0) ? 2'd1 : (status[22:21] == 2'd1) ? 2'd2 :
                       (status[22:21] == 2'd2) ? 2'd0 : 2'd3;
+`endif
 reg   [1:0] mem_cfg = 2'd0;                 // the memory choice the banks were set from
 reg   [1:0] bank_a = 2'd3, bank_b = 2'd0;
 reg         portrait = 0;
 reg         rgb12 = 0;
 reg         iixx_on = IIXX;                 // Speed Fast: static, false-pathed (MacIIci.sdc)
 reg   [1:0] cache_card = 0;                 // the RAM cache card: 0 none, 1 = 32 KB, 2 = 128 KB (fitted with the power off)
+// The IIsi's FPU (Daniel 2026-12-27): bit 23, 0 = a 68882 (as on Apple's NuBus or 030 Direct Slot adapter
+// card), 1 = none, as the IIsi's own board.  The IIci always has its 68882.
+wire        fpu_osd = !(IISI && status[23]);
+reg         fpu_on = 1;
 always @(posedge clk_sys) if (!machine_reset_n) begin
 	portrait <= (mon_osd == 2'd1);
 	rgb12 <= (mon_osd == 2'd2);
 	iixx_on <= iixx_osd;
 	cache_card <= cache_osd;
+	fpu_on <= fpu_osd;
 	mem_cfg <= mem_osd;
+`ifdef MACIISI
+	bank_a <= 2'd1;                         // 1 MB on the board
+	case (mem_osd)
+		2'd0:    bank_b <= 2'd1;            // + 1 MB = 2 MB
+		2'd1:    bank_b <= 2'd2;            // + 4 MB = 5 MB
+		default: bank_b <= 2'd3;            // + 16 MB = 17 MB
+	endcase
+`else
 	case (mem_osd)
 		2'd0: begin bank_a <= 2'd3; bank_b <= 2'd0; end
 		2'd1: begin bank_a <= 2'd2; bank_b <= 2'd0; end
 		2'd2: begin bank_a <= 2'd2; bank_b <= 2'd2; end
 		2'd3: begin bank_a <= 2'd3; bank_b <= 2'd3; end
 	endcase
+`endif
 end
 // Wipe PRAM (as Meauxdal's cores): the item arms the wipe ("Changes pending"); Apply and reset carries it out
 reg         wipe_armed = 0, wipe_q = 0, apply_q = 0, pram_wipe = 0;
@@ -289,7 +328,7 @@ always @(posedge clk_sys) begin
 	if (status[0] && !apply_q && wipe_armed) begin wipe_armed <= 0; pram_wipe <= 1; end
 end
 assign settings_pending = (portrait != (mon_osd == 2'd1)) || (rgb12 != (mon_osd == 2'd2)) || (iixx_on != iixx_osd) ||
-                          (cache_card != cache_osd) || (mem_cfg != mem_osd) || wipe_armed;
+                          (cache_card != cache_osd) || (fpu_on != fpu_osd) || (mem_cfg != mem_osd) || wipe_armed;
 
 ///////////////////////   PERSISTENT PRAM   //////////////////////
 wire        pram_sd_rd, pram_sd_wr;
@@ -309,6 +348,7 @@ se30_pram pram (
 ///////////////////////   ROM DOWNLOADS   ////////////////////////
 // boot0.rom, the 512 KB IIci ROM, to the SDRAM's ROM region (word $C00000); boot2.rom, the ADB
 // transceiver's program, into its store
+// The IIsi: boot0.rom is its own 512 KB ROM, boot2.rom Egret's 4352-byte firmware.
 
 wire boot0 = (ioctl_index[7:0] == 8'h00);
 wire boot2 = (ioctl_index[7:0] == 8'h80);
@@ -320,6 +360,15 @@ always @(posedge clk_sys) begin
 	adb_pm_we <= ioctl_wr && ioctl_download && boot2 && ioctl_addr[26:10] == 0;
 	adb_pm_waddr <= ioctl_addr[9:1];
 	adb_pm_wdata <= ioctl_dout[11:0];
+end
+
+reg         egret_we = 0;
+reg  [11:0] egret_waddr;
+reg  [15:0] egret_wdata;
+always @(posedge clk_sys) begin
+	egret_we <= ioctl_wr && ioctl_download && boot2 && ioctl_addr[26:13] == 0;
+	egret_waddr <= ioctl_addr[12:1];
+	egret_wdata <= ioctl_dout;
 end
 
 reg         dl_req = 0;
@@ -458,7 +507,7 @@ wire [24:0] mem_addr, v_addr;
 wire  [3:0] mem_be;
 wire [31:0] mem_wdata, mem_rdata, v_rdata;
 
-iici_sdram sdram
+iici_sdram #(.CLK_MHZ(IISI ? 80 : 100)) sdram
 (
 	.clk(clk_mem), .clk_sdc(clk_sdc), .clk_capa(clk_capa), .clk_capb(clk_capb), .phi(phi), .reset_n(pll_locked),
 	.ready(sdram_ready), .cap_sel(cap_sel), .cap_ok(cap_ok), .cap_fail_a(cap_fail_a), .cap_fail_b(cap_fail_b),
@@ -480,7 +529,7 @@ wire  [7:0] vid_r, vid_g, vid_b;
 
 se30_mouse_speed mouse_speed (.clk(clk_sys), .speed(status[7:6]), .ps2_in(ps2_mouse), .ps2_out(ps2_mouse_s));
 
-iici_machine machine
+iici_machine #(.IISI(IISI)) machine
 (
 	.clk(clk_sys), .clk_k(clk_k), .clk_vid(clk_vid), .portrait(portrait), .rgb12(rgb12), .phi1(phi1), .phi2(phi2),
 	.reset_n(machine_reset_n), .bank_a(bank_a), .bank_b(bank_b), .cache_card(cache_card),
@@ -489,11 +538,12 @@ iici_machine machine
 	.v_req(v_req), .v_addr(v_addr), .v_rdata(v_rdata), .v_ack(v_ack),
 	.ce_pix(ce_pix), .vid_r(vid_r), .vid_g(vid_g), .vid_b(vid_b),
 	.hsync_n(hsync_n), .vsync_n(vsync_n), .hblank(hblank), .vblank(vblank), .poweroff_req(poweroff_req), .power_off(pwr_off),
-	.nmi_n(!status[17]), .pace_en(!iixx_on), .iixx(iixx_on),
+	.nmi_n(!status[17]), .pace_en(!iixx_on), .fpu_en(fpu_on), .iixx(iixx_on),
 	.ps2_key(ps2_key), .ps2_mouse(ps2_mouse_s), .timestamp(TIMESTAMP),
 	.pram_h_we(pram_h_we), .pram_h_addr(pram_h_addr), .pram_h_wdata(pram_h_wdata), .pram_h_raddr(pram_h_raddr),
 	.pram_h_rdata(pram_h_rdata), .pram_wr(pram_wr),
 	.adb_pm_we(adb_pm_we), .adb_pm_waddr(adb_pm_waddr), .adb_pm_wdata(adb_pm_wdata),
+	.egret_we(egret_we), .egret_waddr(egret_waddr), .egret_wdata(egret_wdata),
 	.disk_in(disk_in), .disk_eject(disk_eject), .disk_cyl(disk_cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid),
 	.trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
 	.moof_period(moof_period), .moof_cells(moof_cells),

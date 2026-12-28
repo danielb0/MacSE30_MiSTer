@@ -2,6 +2,7 @@
 // the two RAM banks' cycles and 5-2-2-2 bursts, refresh, the RBV's video bursts, the E and SCC
 // clocks, the 8-bit device cycles (GLUE's timings), the bus-error timeouts and the interrupt
 // encoder.  RAM read 5 clocks, write 4 (+1 straight after a write to the bank), ROM 5.
+// No FPU fitted (fpu_en 0, the IIsi's option): the 68882's space bus-errors after 16 us.
 
 `timescale 1ns/1ps
 
@@ -16,6 +17,7 @@ module iici_mdu #(
 ) (
   input         clk,
   input         fast,                  // Speed Fast (latched at reset): as FAST, with REC 0 and VB 1
+  input         fpu_en,                // the 68882 fitted (0: the IIsi without one - its space bus-errors)
   input         cpu_en,                // one clk per CPU clock
   input         reset_n,               // power-on reset (the overlay's)
   output reg    c16_en,                // 15.6672 MHz average
@@ -113,7 +115,9 @@ module iici_mdu #(
   reg        ovl;
   assign overlay = ovl;
   wire       fc7    = (cpu_fc == 3'd7);
-  wire       d_fpu  = fc7 && (cpu_addr[19:13] == 7'b0010_001);
+  wire       cp1    = fc7 && (cpu_addr[19:13] == 7'b0010_001);   // the 68882's interface registers (CpID 1)
+  wire       d_fpu  = cp1 && fpu_en;
+  wire       d_nocp = cp1 && !fpu_en;                            // no FPU: the 16 us bus error
   wire       low_sp = (cpu_addr[31:30] == 2'b00);
   // bank A $00000000-$03FFFFFF, bank B $04000000-$07FFFFFF, $08000000-$3FFFFFFF a bus error;
   // the ROM $40000000-$41FFFFFF; I/O $50xxxxxx, repeating every $40000
@@ -438,7 +442,7 @@ module iici_mdu #(
       if (as_cnt >= T_BERR1 - 1'b1) berr_r <= 1;
     end
   wire berr2 = (as_cnt == T_BERR2);
-  assign berr = (berr_r && sys_as && !acked) || (d_slot && (nb_berr || berr2));
+  assign berr = (berr_r && (sys_as || (!cpu_as_n && d_nocp)) && !acked) || (d_slot && (nb_berr || berr2));
 
   // ------------------------------------------------------- interrupts
   assign ipl_n = !nmi_n      ? 3'b000 :
