@@ -7,6 +7,8 @@ derive_clock_uncertainty
 #   general[4] clk_capb 100 +0.3125 (capture B)
 #   general[5] clk_k 25 MHz (the CPU)
 #   general[6] clk_vid 57.14 MHz (the RBV's video)
+# The IIsi (MacIIsi.qsf) shares this file: clk_sys 40, clk_mem and its copies 80 (clk_sdc +4.167),
+# clk_k 20 MHz.
 # clk_sys, clk_k and clk_mem are related and timed exactly; nothing between
 # them is relaxed except the SDRAM controller's inputs below.  Timing must be met
 # at every corner (TIMEQUEST_MULTICORNER_ANALYSIS).

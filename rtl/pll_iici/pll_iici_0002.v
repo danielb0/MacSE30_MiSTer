@@ -8,6 +8,8 @@
 //   outclk_5   25 MHz           clk_k, the CPU clock
 //   outclk_6   57.142857 MHz    clk_vid, the RBV's video (the Guide's 57.28 less 0.24 %)
 // Phase steps are the VCO's eighth, 104.2 ps.
+// The IIsi (MACIISI): clk_sys 40, clk_mem and its copies 80, clk_k 20 MHz, clk_vid as it is; clk_sdc
+// at +4167 ps, which leaves each capture the margins it has at 100 MHz or better.
 `timescale 1ns/10ps
 module  pll_iici_0002(
 	input wire refclk,
@@ -22,27 +24,33 @@ module  pll_iici_0002(
 	output wire locked
 );
 
+`ifdef MACIISI
+	localparam F_SYS = "40.000000 MHz", F_MEM = "80.000000 MHz", F_K = "20.000000 MHz", PH_SDC = "4167 ps";
+`else
+	localparam F_SYS = "50.000000 MHz", F_MEM = "100.000000 MHz", F_K = "25.000000 MHz", PH_SDC = "2500 ps";
+`endif
+
 	altera_pll #(
 		.fractional_vco_multiplier("false"),
 		.reference_clock_frequency("50.0 MHz"),
 		.operation_mode("direct"),
 		.number_of_clocks(7),
-		.output_clock_frequency0("50.000000 MHz"),
+		.output_clock_frequency0(F_SYS),
 		.phase_shift0("0 ps"),
 		.duty_cycle0(50),
-		.output_clock_frequency1("100.000000 MHz"),
+		.output_clock_frequency1(F_MEM),
 		.phase_shift1("0 ps"),
 		.duty_cycle1(50),
-		.output_clock_frequency2("100.000000 MHz"),
-		.phase_shift2("2500 ps"),
+		.output_clock_frequency2(F_MEM),
+		.phase_shift2(PH_SDC),
 		.duty_cycle2(50),
-		.output_clock_frequency3("100.000000 MHz"),
+		.output_clock_frequency3(F_MEM),
 		.phase_shift3("1667 ps"),
 		.duty_cycle3(50),
-		.output_clock_frequency4("100.000000 MHz"),
+		.output_clock_frequency4(F_MEM),
 		.phase_shift4("313 ps"),
 		.duty_cycle4(50),
-		.output_clock_frequency5("25.000000 MHz"),
+		.output_clock_frequency5(F_K),
 		.phase_shift5("0 ps"),
 		.duty_cycle5(50),
 		.output_clock_frequency6("57.142857 MHz"),
