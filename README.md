@@ -44,10 +44,13 @@ See [Lineage and thanks](#lineage-and-thanks) for the people whose work this bui
 - **The programmer's switch:** the OSD's **Interrupt (NMI / MacsBug)** is the interrupt button;
   with MacsBug installed it enters MacsBug at any time
 - **Soft power** on the IIcx and IIci: Shut Down turns the Mac off
+- **MIDI:** the modem port as an Apple MIDI interface, to a USB MIDI device or an **MT32-pi**,
+  whose display can be shown over the Mac's picture (see [MIDI](#midi))
 
 ### Not included
 
-- Serial ports / LocalTalk
+- The serial ports for modems, printers and LocalTalk (the modem port works only as a MIDI
+  interface)
 - CD audio
 - External floppy drive
 - Expansion cards (the SE/30's PDS slot; the IIcx's slots beyond the video card; the IIci's
@@ -191,6 +194,35 @@ settings; this is recommended for every use of the core. Without it the settings
 the core is reloaded, as with a flat battery. It is loaded at core start, and changes are saved automatically. `Mount PRAM`
 restarts the Mac. `Wipe PRAM` clears it at the next **Apply and reset**. The clock is set from
 MiSTer's time.
+
+## MIDI
+
+The modem port works as Apple's MIDI interface, for MIDI software such as Cubase, with a USB
+MIDI keyboard or synth, or an [MT32-pi](https://github.com/dwhinham/mt32-pi) on the USER port.
+
+**On the MiSTer:**
+
+1. In the OSD, press the right arrow for the core's settings page and set **UART mode** to
+   **MIDI**. For a USB MIDI device, set **MidiLink** to **USB**. Choose **Save** to keep it.
+2. On the **Audio & Video** page, **MIDI interface** sets the interface's clock: 1 MHz, as
+   Apple's MIDI interface, unless your software is set otherwise.
+3. An MT32-pi is used while **Use MT32-pi** is Yes. Its synth (Munt or FluidSynth), Munt ROM and
+   SoundFont are on the same page, and its sound is mixed with the Mac's.
+   **MT32-pi display** shows its screen over the picture: **On**, or **Auto** (while it changes,
+   and for about 2 seconds after).
+
+**On the Mac**, with Apple's MIDI Manager:
+
+- **Apple MIDI Driver** in the System Folder, **MIDI Manager** in the Extensions folder, and
+  **PatchBay** anywhere (the Apple Menu Items folder is handy).
+- In PatchBay, set the driver's modem port to **1 MHz** (the same as the OSD's **MIDI
+  interface**), and connect your program's ports to it.
+- In MT-32 mode (Munt), **channel 1 is silent**: the MT-32 plays channels 2 to 10 (10 is the
+  drums). FluidSynth plays all 16.
+
+Tested with Cubase 2.5 on all four machines, recording from a USB keyboard and playing through
+an MT32-pi. On the SE/30, MidiLink's **Local** synth (the MiSTer's own Munt or FluidSynth) should
+also work, but is not tested; the IIcx, IIci and IIsi have no room for the audio path it uses.
 
 ## Macintosh IIcx
 
