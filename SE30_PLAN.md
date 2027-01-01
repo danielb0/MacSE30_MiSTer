@@ -31421,6 +31421,201 @@ PMMU reg_rdat timing path. dev unpushed (Daniel pushes).
 
 ---
 
+# Section 15 - MIDI: the MT32-pi and USB MIDI (opened 2027-01-01)
+
+FUTURE ADDITIONS 9, for the next release (Daniel 2027-01-01: "support for
+the MT32-pi and also USB MIDI"). Order: the IIcx (`MacSE30.sv`, so the SE/30
+gets it too), then the IIci and the IIsi (`MacIIci.sv`; the IIsi is its
+`MACIISI` build). Meauxdal, 2027-01-01 (via Daniel): the IIsi may take any
+enhancement our cores get.
+
+## 15.1 Sources, and their standing
+
+- **The Apple MIDI Driver**, two versions, from `C:/temp/Mac/MacPack_minivmac.dsk`:
+  2.0.1 (1988-91, with Cubase 2.5.1r3) and 2.0.2 (1988-93, MIDI Management
+  Tools 2.0.2 and System 7.5.5). Resource forks, 'CODE' 1 'Main' and
+  listings are in `C:/temp/Mac/SE30/Docs/midi/work` (`amdr_202_CODE_1.lst`,
+  `amdr_cubase_CODE_1.lst`; capstone 68030, `scc/work/tools/mdis.py`).
+  This is the evidence of use: the Guide does not give the interface's clock.
+- *Guide to the Macintosh Family Hardware* p. 361: HSKi goes to /CTS and
+  /TRxC, "an external device can perform high-speed synchronous data
+  exchange". Our board reading is `scc/se30_scc_wiring.md` (HSKiA reaches
+  /CTSA and /TRxCA uninverted).
+- Sierra's `midi.rll` (Stellar 7) does not touch the SCC itself (no SCCRd or
+  SCCWr, no traps that reach it): it is not evidence.
+
+## 15.2 What the driver settles
+
+The modem-port init is at CODE 1 +$0D96-+$0EEE (2.0.2; 2.0.1 is byte-for-byte
+the same sequence at +$0E1A on). It takes SCCRd/SCCWr + 2 (channel A control)
+and writes, in order:
+
+| Write | Meaning |
+|---|---|
+| WR9 = $82 | channel A reset, NV; then a 2-tick Delay |
+| WR11 = $28 | receive AND transmit clock = the /TRxC pin; /TRxC an input; no crystal |
+| WR4 = $44 / $84 / $C4 | x16 / x32 / x64, 1 stop bit, no parity - from the table at +$0EF0, indexed by the menu "0.5 MHz / 1 MHz / 2 MHz" (MENU 128) |
+| WR3 = $C1 | receive 8 bits, receiver on |
+| WR5 = $6A | transmit 8 bits, transmitter on, /RTS low (so TxD reaches the port); /DTR high |
+| WR1 = $13 | ext/status, transmit and receive (all characters) interrupts |
+| WR15 = $08 | the DCD interrupt only - so the clock on /CTS raises no interrupts |
+| WR0 = $10 | reset ext/status interrupts |
+| WR9 = $0A | MIE, NV |
+| WR14 = $04 | BRG and DPLL off |
+
+So the interface supplies the clock on HSKi and every menu choice gives
+0.5 MHz / 16 = 1 MHz / 32 = 2 MHz / 64 = **31,250 baud**. The printer port
+uses the same code with WR9 = $42. The driver also takes over the level-2
+dispatch vectors for its channel ($1C2-$1CE for A, $1B2-$1BE for B).
+
+**Our SCC already does all of this** (`se30_scc_chan.v`: WR11's TRxC source,
+the x16/x32/x64 factor, CTS on the same pin). The work is in the wrapper.
+
+## 15.3 The design
+
+A virtual MIDI interface on the modem port, present while the OSD's UART
+mode is MIDI (hps_io `uart_mode` = 3):
+
+1. **The clock**: a 32-bit phase accumulator on clk_sys (31.3344 MHz on the
+   SE/30 and IIcx) drives channel A's HSKi (`scc_port_in[4]`): increment
+   137,068,758 for 1 MHz (68,534,379 for 0.5, 274,137,516 for 2). Average
+   rate exact; jitter one clk_sys (32 ns), against a 32 us bit. Outside MIDI
+   mode HSKi stays 1 (an empty port). An OSD choice "MIDI interface: 1 MHz /
+   0.5 MHz / 2 MHz", which must match the driver's setting (**open: which
+   is the default** - the 'Vars' resources hold the driver's saved choice;
+   read them before fixing the OSD order). **Settled 2027-01-01:** 'Vars'
+   24000 (both versions) holds the modem port's clock choice at $8E, word 1
+   = "1 MHz" (DRVR 27 +$05C8 indexes the menu with it; CODE 1 +$07D8 loads
+   it): the shipped default is 1 MHz, the OSD's first choice.
+2. **Out**: TxD while /RTS is low (`scc_port_out[5:4]`), else idle 1, fans
+   out to UART_TXD (MidiLink: USB MIDI devices; MUNT/FluidSynth only on the
+   SE/30, since ALSA is off on the IIcx and IIci) and to the MT32-pi's
+   `midi_tx` (idle while "Use MT32-pi" = No).
+3. **In**: RxD (`scc_port_in[5]`) = UART_RXD AND the MT32-pi's MIDI return,
+   the latter only while uart_mode = 3 (the LC/Quadra post-mortem: an
+   unconditional merge broke PPP and the console).
+4. **The MT32-pi**: `sys/mt32pi.sv` on the user port (USER_OUT is '1 today,
+   nothing else uses it), its I2S mixed with the ASC into AUDIO_L/R, an
+   Audio page as the LC 475's (Use MT32-pi, Synth, Munt ROM, SoundFont,
+   Show Info). The LCD overlay only if there is room.
+5. CONF_STR gets `UART31250,MIDI;` so the UART menu offers MIDI (**check**
+   what the Main then offers beside it, and whether PPP/Console on the same
+   wiring would work as a by-product - FUTURE ADDITIONS 15 - or should be
+   left out of the menu). **Settled:** Main_MiSTer (user_io.cpp
+   parse_config, menu.cpp MENU_UART) always lists None, PPP, Console, MIDI
+   and the MidiLink modes once field 1 of CONF_STR names a UART; MIDI's
+   speed defaults to 31,250. So CONF_STR field 1 is
+   `UART57600:38400:19200:9600,MIDI`, and PPP/Console get TxD/RxD (HSKi idle):
+   untested, not advertised.
+
+Estimate 150-250 ALMs with the MT32-pi (the LC measured 123 for it).
+
+## 15.4 The tests
+
+- A seam bench: the SCC programmed with the driver's exact sequence, the
+  virtual clock at each of the three rates; bytes at 31,250 both ways, and
+  no ext/status interrupts from the clock on /CTS.
+- The board (Daniel): Cubase 2.5.1r3 to the MT32-pi; his keyboard in over
+  USB MIDI (Roland UM-ONE) through MidiLink; PatchBay's port and clock
+  settings.
+
+## 15.5 As built (2027-01-01, uncommitted)
+
+- `rtl/midi_iface.v`: the interface - the clock (parameter CLK_HZ, the
+  increments computed: 137,068,758 / 68,534,379 / 274,137,516 at 31.3344
+  MHz), TxD while /RTS is low to the UART (any mode but none) and to the
+  MT32-pi (MIDI mode, "Use MT32-pi" = Yes), RxD from the UART AND the
+  MT32-pi's return (the latter in MIDI mode only).
+- `MacSE30.sv`: CONF_STR field 1; the Audio & Video page gains "MIDI
+  interface" (O[20:19], 1 / 0.5 / 2 MHz), and unless `SE30_NO_MT32PI`:
+  "Use MT32-pi" O[21], "MT32-pi synth" O[22], "Munt ROM" O[24:23],
+  "SoundFont" O[27:25] (no Show Info, no LCD overlay: room); hps_io's
+  uart_mode; `sys/mt32pi.sv`; the ASC + MT32-pi mix, 17-bit sum saturated.
+  The printer port stays empty.
+- The bench `sim/midi/run.sh` (about 50 s): **PASS, 60 checks** - the
+  clock within 1 % at each rate; the driver's init; $90 $3C $7F on the
+  UART's TxD and the MT32-pi's MIDI in, $90's five-bit low run 160.03 us at
+  all three rates; bytes in from the UART and the MT32-pi; no Ext/Status
+  interrupt from the clock on /CTS; PPP, UART off, "Use MT32-pi" off.
+  `./run.sh +PLANT` (the OSD at 2 MHz, the driver at x32) **FAILS** as it
+  must (start/stop bits wrong, then the timeout), about 2 min.
+- The IIcx's synthesis check: clean, no warnings from the new logic. The
+  build `sim/midi_build.sh` (Task Scheduler SE30_midi_build) makes
+  `output_files/MacIIcx_midi1.rbf`.
+- **Build midi1 (the IIcx, 12:05-12:42): 36 min; met at every corner, the
+  capture excepted (worst +0.030 ns; the capture met on A or B at every
+  corner); 39,469 ALMs (94 %), +253 on the 20261223 release's 39,216;
+  no combinational loop in the STA report.** `MacIIcx_midi1.rbf` md5
+  bf29718d. Next: Daniel's board test (15.4), then the SE/30 build, then
+  the IIci and IIsi (`MacIIci.sv`; midi_iface's CLK_HZ at their clk).
+- The OSD's "MIDI interface" stands for the interface plugged in: on a
+  real Mac the clock was the interface's own oscillator, and the driver's
+  setting (PatchBay) had to match it. Sound On Sound's review of Mac MIDI
+  interfaces: 500 kHz, 1 MHz or sometimes 2 MHz. That Apple's own MIDI
+  Interface ran at 1 MHz is an inference (the driver's default), not yet
+  documented. Kept as an option (Daniel 2027-01-01: "We'll keep it for now").
+- **BOARD 2027-01-01 (Daniel, midi1): WORKS.** Cubase records from his
+  USB MIDI keyboard through MidiLink, and plays through the MT32-pi. The
+  one snag was the MT-32's channel 1, which is silent in MT-32 mode (parts
+  on 2-9, rhythm on 10); FluidSynth plays all 16. Next asked: the MT32-pi's
+  LCD overlay.
+  Daniel's set-up (System 7.5.5): Apple MIDI Driver in the System Folder,
+  MIDI Manager in Extensions, PatchBay in Apple Menu Items; with MIDI
+  Manager running, Cubase's own "MIDI Interface" option is greyed out (the
+  port and clock are the driver's, set in PatchBay), Input and Output stay.
+  The keyboard plays the MT32-pi live through Cubase as well.
+
+## 15.6 The MT32-pi's LCD overlay (2027-01-01, uncommitted)
+
+Daniel asked for it after the first board test. `sys/mt32pi.sv` already
+keeps the Pi's display (1,024 bytes) and tracks the raster on CLK_VIDEO;
+midi1 left its outputs open, so synthesis removed it.
+
+- `rtl/mt32_lcd_overlay.v`: the OSD's "MT32-pi display" (O[29:28]: Off, On,
+  Auto - shown while the Pi updates its display, dropped ~2 s, 60 M video
+  clocks, after the last update); inside the box the picture keeps its top
+  six bits shifted down and the LCD pixel fills the top two (ao486 /
+  MacLC475). After the IIcx's power-off blanking. Compile switch
+  `SE30_NO_MT32LCD` (under `SE30_NO_MT32PI`). No "Show Info" pop-up.
+- Bench `sim/mt32lcd/run.sh`: **PASS 9** (Off, On inside and outside the
+  box, pixel 0 and 1, Auto hidden / shown / restarted by a later update /
+  dropped); +PLANT (On where Auto is asked) **FAILS** 2.
+- **Build midi2 (the IIcx, 13:24-14:08): 43 min (routing 11:18); 39,481
+  ALMs (+12 on midi1), RAM blocks 553 / 553 (the display took the last
+  one). sta_corners: -0.429 ns, all in ascal (`o_hpix1.g[1]` ->
+  `o_hpix2.g[1]`, slow 100C) - the framework's scaler, not counted. Outside
+  ascal (register to register, every corner): setup +0.260 (the
+  framework's HDMI OSD, slow -40C), hold +0.076; the capture met on A or B
+  at every corner; no combinational loop.** `MacIIcx_midi2.rbf` md5
+  d293ca39.
+- **Board (Daniel, 2027-01-01): the display works fine** on midi2.
+- **Build midi3 (the SE/30, MIDI + MT32-pi + overlay, 15:52-16:27): 34 min
+  (routing 5:33); 38,822 ALMs, RAM blocks 379 / 553. sta_corners -0.172 ns
+  in ascal only (`o_vcpt_pre3` -> `o_sync`); outside ascal, every corner:
+  setup +0.554, hold +0.079; the capture met on A or B at every corner;
+  no combinational loop.** `MacSE30_midi3.rbf` md5 cafcc622.
+- **Board (Daniel, 2027-01-01): midi3 on the SE/30 works the same as the IIcx.**
+- **The IIci and IIsi (MacIIci.sv, 2027-01-01):** the same block; their OSD bits 34:24 (19-23 are
+  taken there): O[25:24] the interface clock, O[26] Use MT32-pi, O[27] synth, O[29:28] Munt ROM,
+  O[32:30] SoundFont, O[34:33] the display. midi_iface CLK_HZ 50 MHz (IIci), 40 MHz (IIsi). The
+  overlay goes before the Portrait rotation, so it turns with the picture. files_iici/iisi.qip.
+  Synthesis check (IIci) clean. **Build midi4: the IIci 40 min, 39,307 ALMs, RAM 443 / 553,
+  sta_corners +0.098 ns (met at every corner, ascal included), `MacIIci_midi4.rbf` md5 cd0092ce;
+  the IIsi 37 min, 40,011 ALMs (95 %), RAM 266 / 553, sta_corners +0.102 ns (met at every corner),
+  `MacIIsi_midi4.rbf` md5 41cc3814. No combinational loop in either.**
+- **Board (Daniel, 2027-01-01): the IIci midi4 works as well as the others** (program changes
+  from Cubase's List editor reach the MT32-pi). **The IIsi midi4: MIDI works too** (Daniel, the same evening).
+- **Cubase 2.5 crashes now and then (Daniel, 2027-01-01; the IIci midi4, once or twice on
+  the others; fine after a restart).** MacsBug (Screenshots 20270101_225343): a bus error
+  reading $B1E8D782 from A0 = $B1E8D780 at $0017FBE6, supervisor mode, 32-bit addressing.
+  $B1xxxxxx is an empty NuBus slot (the bus error is right); the low 24 bits are a RAM address
+  - a 24-bit-dirty pointer, so Cubase 2.5 very probably is not 32-bit clean. To test: 32-bit
+  addressing off; if the crashes stop, it is Cubase's, not the core's.
+- The IIcx has no block memory left; every other machine has room. The
+  switch drops the overlay where a later feature needs the block.
+
+---
+
 ## Appendix - where the sources are
 
 The IIvi core is now cloned durably at `C:/Git/MiSTer-devel/MacIIvi_MiSTer`

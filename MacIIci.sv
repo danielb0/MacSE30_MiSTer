@@ -33,8 +33,7 @@ module emu
 );
 
 assign ADC_BUS  = 'Z;
-assign USER_OUT = '1;
-assign {UART_RTS, UART_TXD, UART_DTR} = 0;
+assign {UART_RTS, UART_DTR} = 0;      // USER_OUT and UART_TXD: MIDI (SE30_PLAN.md 15.3)
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 
 assign VGA_SL = 0;
@@ -46,9 +45,10 @@ assign HDMI_BLACKOUT = 0;
 assign HDMI_BOB_DEINT = 0;
 
 wire [15:0] asc_audio_l, asc_audio_r;
+wire [15:0] mix_audio_l, mix_audio_r;      // the ASC and the MT32-pi (plan 15.3)
 assign AUDIO_S = 1;
-assign AUDIO_L = asc_audio_l;
-assign AUDIO_R = asc_audio_r;
+assign AUDIO_L = mix_audio_l;
+assign AUDIO_R = mix_audio_r;
 assign AUDIO_MIX = 0;
 
 assign LED_POWER = 0;
@@ -86,11 +86,11 @@ localparam IISI = 0;
 `endif
 localparam CONF_STR = {
 `ifdef MACIISI
-	"MACIISI;;",
+	"MACIISI;UART57600:38400:19200:9600,MIDI;",
 `elsif IIXX
-	"MACIIXX;;",
+	"MACIIXX;UART57600:38400:19200:9600,MIDI;",
 `else
-	"MACIICI;;",
+	"MACIICI;UART57600:38400:19200:9600,MIDI;",
 `endif
 	// The menu (backlog item 11, 2026-12-22; the layout of Meauxdal's LC 475 core): the media, the
 	// machine, then the Audio & Video and Advanced pages; "Changes pending" shows while a setting that is
@@ -120,6 +120,18 @@ localparam CONF_STR = {
 	"D2P1O[16:15],Portrait rotated,No,Clockwise,Anticlockwise;",
 	"P1O[2:1],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1O[9:8],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
+	// MIDI (plan 15): bits 34:24, the first free run (the SE/30 and IIcx use 29:19)
+	"P1-;",
+	"P1O[25:24],MIDI interface,1 MHz,0.5 MHz,2 MHz;",
+`ifndef SE30_NO_MT32PI
+	"P1O[26],Use MT32-pi,Yes,No;",
+	"P1O[27],MT32-pi synth,Munt,FluidSynth;",
+	"P1O[29:28],Munt ROM,MT-32 v1,MT-32 v2,CM-32L;",
+	"P1O[32:30],SoundFont,0,1,2,3,4,5,6,7;",
+`ifndef SE30_NO_MT32LCD
+	"P1O[34:33],MT32-pi display,Off,On,Auto;",
+`endif
+`endif
 	"P2,Advanced;",
 	"P2-;",
 	"P2SC5,NVR,Mount PRAM;",
@@ -141,6 +153,9 @@ wire [127:0] status;
 wire  [10:0] ps2_key;
 wire  [24:0] ps2_mouse;
 wire  [24:0] ps2_mouse_s;
+wire   [7:0] uart_mode;                    // from hps_io: 0 none, 1 PPP, 2 console, 3 MIDI (plan 15.3)
+wire   [5:0] scc_port_out;                 // {A TxD, A TxD enable, A HSKo, B TxD, B TxD enable, B HSKo}
+wire         midi_rxd, midi_hski;          // the modem port's RxD and HSKi (MIDI, below)
 wire  [32:0] TIMESTAMP;
 wire         ioctl_download, ioctl_wr;
 wire  [15:0] ioctl_index;
@@ -225,7 +240,8 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1), .VDNUM(6)) hps_io
 	.ioctl_wait(ioctl_wait),
 	// the Portrait Display turned a quarter turn (VIDEO, rtl/iici_rotate.v), as the arcade cores
 	// report it: Main_MiSTer swaps width and height in its scaling (video.cpp video_scaling_adjust)
-	.video_rotated(rotated)
+	.video_rotated(rotated),
+	.uart_mode(uart_mode)
 );
 
 ///////////////////////   CLOCKS   ///////////////////////////////
@@ -589,13 +605,67 @@ iici_machine #(.IISI(IISI)) machine
 	.scsi_io_lba(scsi_io_lba), .scsi_io_rd(scsi_io_rd), .scsi_io_wr(scsi_io_wr), .scsi_io_blk_cnt(scsi_io_blk_cnt), .scsi_io_ack(sd_ack[4:2]),
 	.scsi_sd_buff_addr(sd_buff_addr), .scsi_sd_buff_dout(sd_buff_dout), .scsi_sd_buff_din(scsi_sd_buff_din),
 	.scsi_sd_buff_wr(sd_buff_wr),
-	.scc_port_in(6'b110_110), .scc_port_out(),
+	.scc_port_in({midi_rxd, midi_hski, 1'b0, 3'b110}), .scc_port_out(scc_port_out),   // the modem port: MIDI (plan 15.3)
 	.audio_l(asc_audio_l), .audio_r(asc_audio_r),
 	.dbg_addr(d_addr), .dbg_fc(d_fc), .dbg_as_n(d_as_n), .dbg_rw_n(d_rw_n), .dbg_dsack_n(d_dsack_n), .dbg_berr(d_berr),
 	.dbg_halted(d_halted), .reset_out_n(),
 	.dbg_regs(d_regs), .dbg_overlay(d_overlay), .dbg_late(d_late), .dbg_int(d_int), .dbg_cfg(d_cfg),
 	.dbg_din(d_din), .dbg_dout(d_dout), .dbg_siz(d_siz), .dbg_jtp(), .dbg_mem(d_mem), .dbg_fifo(d_fifo), .dbg_xc(d_xc), .dbg_exc(d_exc), .dbg_wrap(d_wrap)
 );
+
+///////////////////////   MIDI   /////////////////////////////////
+// A virtual MIDI interface on the modem port (plan 15; rtl/midi_iface.v), as MacSE30.sv's:
+// the interface's clock on HSKi while the OSD's UART mode is MIDI, TxD to
+// the HPS UART (MidiLink, USB MIDI) and the MT32-pi, RxD from both.
+wire mt32_use, mt32_midi_rx, mt32_midi_tx;
+midi_iface #(.CLK_HZ(IISI ? 40000000 : 50000000)) midi_iface
+(
+	.clk(clk_sys), .rate(status[25:24]), .uart_mode(uart_mode),
+	.scc_txd(scc_port_out[5]), .scc_txd_en(scc_port_out[4]), .scc_rxd(midi_rxd), .scc_hski(midi_hski),
+	.uart_rxd(UART_RXD), .uart_txd(UART_TXD),
+	.mt32_use(mt32_use), .mt32_rxd(mt32_midi_rx), .mt32_txd(mt32_midi_tx)
+);
+
+`ifndef SE30_NO_MT32PI
+wire [15:0] mt32_i2s_l, mt32_i2s_r;
+wire        mt32_available;
+wire        mt32_lcd_en, mt32_lcd_pix, mt32_lcd_update;
+assign      mt32_use = mt32_available & ~status[26];    // "Use MT32-pi" = Yes
+mt32pi mt32pi
+(
+	.CLK_AUDIO(CLK_AUDIO),
+	.CLK_VIDEO(CLK_VIDEO),
+	.CE_PIXEL(CE_PIXEL),
+	.VGA_VS(VGA_VS),
+	.VGA_DE(~(hblank | vblank)),
+	.USER_IN(USER_IN),
+	.USER_OUT(USER_OUT),
+	.reset(~machine_reset_n),
+	.midi_tx(mt32_midi_tx),
+	.midi_rx(mt32_midi_rx),
+	.mt32_i2s_r(mt32_i2s_r),
+	.mt32_i2s_l(mt32_i2s_l),
+	.mt32_available(mt32_available),
+	.mt32_mode_req(status[27]),
+	.mt32_rom_req(status[29:28]),
+	.mt32_sf_req({5'd0, status[32:30]}),
+	.mt32_mode(), .mt32_rom(), .mt32_sf(), .mt32_newmode(),
+	.mt32_lcd_en(mt32_lcd_en), .mt32_lcd_pix(mt32_lcd_pix), .mt32_lcd_update(mt32_lcd_update)
+);
+wire signed [16:0] mt32_l = mt32_use ? {mt32_i2s_l[15], mt32_i2s_l} : 17'sd0;
+wire signed [16:0] mt32_r = mt32_use ? {mt32_i2s_r[15], mt32_i2s_r} : 17'sd0;
+`else
+assign      USER_OUT = '1;
+assign      mt32_use = 1'b0;
+assign      mt32_midi_rx = 1'b1;
+wire signed [16:0] mt32_l = 17'sd0, mt32_r = 17'sd0;
+`endif
+
+// the mix: the ASC and the MT32-pi, summed and saturated
+wire signed [16:0] mix_l = $signed({asc_audio_l[15], asc_audio_l}) + mt32_l;
+wire signed [16:0] mix_r = $signed({asc_audio_r[15], asc_audio_r}) + mt32_r;
+assign mix_audio_l = (mix_l[16] != mix_l[15]) ? {mix_l[16], {15{~mix_l[16]}}} : mix_l[15:0];
+assign mix_audio_r = (mix_r[16] != mix_r[15]) ? {mix_r[16], {15{~mix_r[16]}}} : mix_r[15:0];
 
 ///////////////////////   PROBES   ///////////////////////////////
 // The bring-up probes over JTAG (USE_DBG_PROBES in MacIIci.qsf; read with
@@ -814,9 +884,27 @@ assign VGA_HS = hsync_n;
 assign VGA_VS = vsync_n;
 // the Portrait Display is monochrome: its one video line is the blue channel
 // (the driver loads its greys there alone)
-assign VGA_R  = pwr_off ? 8'd0 : portrait ? vid_b : vid_r;
-assign VGA_G  = pwr_off ? 8'd0 : portrait ? vid_b : vid_g;
-assign VGA_B  = pwr_off ? 8'd0 : vid_b;
+wire [23:0] rgb_pwr = pwr_off ? 24'd0 : {portrait ? vid_b : vid_r, portrait ? vid_b : vid_g, vid_b};
+wire [23:0] rgb_out;
+`ifndef SE30_NO_MT32PI
+`ifndef SE30_NO_MT32LCD
+// the MT32-pi's LCD over the picture (plan 15.6; rtl/mt32_lcd_overlay.v); before the rotation, so a
+// turned Portrait Display shows it upright with the Mac's picture
+mt32_lcd_overlay mt32_lcd_overlay
+(
+	.clk(CLK_VIDEO), .mode(status[34:33]),
+	.lcd_en(mt32_lcd_en), .lcd_pix(mt32_lcd_pix), .lcd_update(mt32_lcd_update),
+	.rgb_in(rgb_pwr), .rgb_out(rgb_out)
+);
+`define SE30_LCD_ON
+`endif
+`endif
+`ifndef SE30_LCD_ON
+assign rgb_out = rgb_pwr;
+`endif
+assign VGA_R  = rgb_out[23:16];
+assign VGA_G  = rgb_out[15:8];
+assign VGA_B  = rgb_out[7:0];
 
 // The Portrait Display turned a quarter turn, through a frame buffer in DDR
 // (FUTURE ADDITIONS 18; rtl/iici_rotate.v).  The analogue output stays upright.

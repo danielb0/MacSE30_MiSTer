@@ -31,8 +31,7 @@ module emu
 ///////// Default values for ports not used in this core /////////
 
 assign ADC_BUS  = 'Z;
-assign USER_OUT = '1;
-assign {UART_RTS, UART_TXD, UART_DTR} = 0;
+assign {UART_RTS, UART_DTR} = 0;      // USER_OUT and UART_TXD: MIDI (plan 15.3)
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 assign {DDRAM_CLK, DDRAM_BURSTCNT, DDRAM_ADDR, DDRAM_DIN, DDRAM_BE, DDRAM_RD, DDRAM_WE} = '0;
 
@@ -48,8 +47,9 @@ assign HDMI_BOB_DEINT = 0;
 // the ASC (plan 11.3): signed PCM, left FIFO A / voices 0+1, right B / 2+3
 wire [15:0] asc_audio_l, asc_audio_r;
 assign AUDIO_S = 1;
-assign AUDIO_L = asc_audio_l;
-assign AUDIO_R = asc_audio_r;
+wire [15:0] mix_audio_l, mix_audio_r;      // the ASC and the MT32-pi (plan 15.3)
+assign AUDIO_L = mix_audio_l;
+assign AUDIO_R = mix_audio_r;
 assign AUDIO_MIX = 0;
 
 // LED_DISK: the internal drive's motor, under THE MACHINE
@@ -162,9 +162,9 @@ localparam IICX = 0;
 
 localparam CONF_STR = {
 `ifdef MACIICX
-	"MACIICX;;",
+	"MACIICX;UART57600:38400:19200:9600,MIDI;",
 `else
-	"MACSE30;;",
+	"MACSE30;UART57600:38400:19200:9600,MIDI;",
 `endif
 	// The menu (backlog item 11, 2026-12-22; the layout of Meauxdal's LC 475 core): the media, the
 	// machine, then the Audio & Video and Advanced pages; "Changes pending" shows while a setting that is
@@ -192,6 +192,17 @@ localparam CONF_STR = {
 	"P1-;",
 	"P1O[2:1],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1O[9:8],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
+	"P1-;",
+	"P1O[20:19],MIDI interface,1 MHz,0.5 MHz,2 MHz;",
+`ifndef SE30_NO_MT32PI
+	"P1O[21],Use MT32-pi,Yes,No;",
+	"P1O[22],MT32-pi synth,Munt,FluidSynth;",
+	"P1O[24:23],Munt ROM,MT-32 v1,MT-32 v2,CM-32L;",
+	"P1O[27:25],SoundFont,0,1,2,3,4,5,6,7;",
+`ifndef SE30_NO_MT32LCD
+	"P1O[29:28],MT32-pi display,Off,On,Auto;",
+`endif
+`endif
 	"P2,Advanced;",
 	"P2-;",
 	"P2SC5,NVR,Mount PRAM;",
@@ -215,6 +226,9 @@ wire [127:0] status;
 wire  [10:0] ps2_key;
 wire  [24:0] ps2_mouse;
 wire  [24:0] ps2_mouse_s;                  // ps2_mouse at the OSD's "Mouse speed"
+wire   [7:0] uart_mode;                    // from hps_io: 0 none, 1 PPP, 2 console, 3 MIDI (plan 15.3)
+wire   [5:0] scc_port_out;                 // {A TxD, A TxD enable, A HSKo, B TxD, B TxD enable, B HSKo}
+wire         midi_rxd, midi_hski;          // the modem port's RxD and HSKi (MIDI, below)
 wire  [32:0] TIMESTAMP;
 wire         ioctl_download, ioctl_wr;
 wire  [15:0] ioctl_index;
@@ -307,7 +321,9 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1), .VDNUM(6)) hps_io
 	.ioctl_wr(ioctl_wr),
 	.ioctl_addr(ioctl_addr),
 	.ioctl_dout(ioctl_dout),
-	.ioctl_wait(ioctl_wait)
+	.ioctl_wait(ioctl_wait),
+
+	.uart_mode(uart_mode)
 );
 
 ///////////////////////   CLOCKS   ///////////////////////////////
@@ -964,10 +980,64 @@ se30_machine #(.EXT_DRIVE(EXT_DRIVE), .CDROM_EN(CDROM_EN), .KCLK(KCLK), .IICX(II
 	.scsi_io_lba(scsi_io_lba), .scsi_io_rd(scsi_io_rd), .scsi_io_wr(scsi_io_wr), .scsi_io_blk_cnt(scsi_io_blk_cnt), .scsi_io_ack(sd_ack[4:2]),
 	.scsi_sd_buff_addr(sd_buff_addr), .scsi_sd_buff_dout(sd_buff_dout), .scsi_sd_buff_din(scsi_sd_buff_din),
 	.scsi_sd_buff_wr(sd_buff_wr),
-	.scc_port_in(6'b110_110), .scc_port_out()   // both serial ports empty (plan 10.3)
+	.scc_port_in({midi_rxd, midi_hski, 1'b0, 3'b110}), .scc_port_out(scc_port_out)   // the modem port: MIDI (plan 15.3); the printer port empty
 );
 
 assign LED_DISK = {1'b0, dbg_swim[15] | dbg_fdhd2[15]};   // either drive's motor (se30_fdhd's dbg[15])
+
+///////////////////////   MIDI   /////////////////////////////////
+// A virtual MIDI interface on the modem port (plan 15; rtl/midi_iface.v):
+// the interface's clock on HSKi while the OSD's UART mode is MIDI, TxD to
+// the HPS UART (MidiLink, USB MIDI) and the MT32-pi, RxD from both.
+wire mt32_use, mt32_midi_rx, mt32_midi_tx;
+midi_iface midi_iface
+(
+	.clk(clk_sys), .rate(status[20:19]), .uart_mode(uart_mode),
+	.scc_txd(scc_port_out[5]), .scc_txd_en(scc_port_out[4]), .scc_rxd(midi_rxd), .scc_hski(midi_hski),
+	.uart_rxd(UART_RXD), .uart_txd(UART_TXD),
+	.mt32_use(mt32_use), .mt32_rxd(mt32_midi_rx), .mt32_txd(mt32_midi_tx)
+);
+
+`ifndef SE30_NO_MT32PI
+wire [15:0] mt32_i2s_l, mt32_i2s_r;
+wire        mt32_available;
+wire        mt32_lcd_en, mt32_lcd_pix, mt32_lcd_update;
+assign      mt32_use = mt32_available & ~status[21];    // "Use MT32-pi" = Yes
+mt32pi mt32pi
+(
+	.CLK_AUDIO(CLK_AUDIO),
+	.CLK_VIDEO(CLK_VIDEO),
+	.CE_PIXEL(CE_PIXEL),
+	.VGA_VS(VGA_VS),
+	.VGA_DE(~(hblank | vblank)),            // vga_de, below
+	.USER_IN(USER_IN),
+	.USER_OUT(USER_OUT),
+	.reset(~machine_reset_n),
+	.midi_tx(mt32_midi_tx),
+	.midi_rx(mt32_midi_rx),
+	.mt32_i2s_r(mt32_i2s_r),
+	.mt32_i2s_l(mt32_i2s_l),
+	.mt32_available(mt32_available),
+	.mt32_mode_req(status[22]),
+	.mt32_rom_req(status[24:23]),
+	.mt32_sf_req({5'd0, status[27:25]}),
+	.mt32_mode(), .mt32_rom(), .mt32_sf(), .mt32_newmode(),
+	.mt32_lcd_en(mt32_lcd_en), .mt32_lcd_pix(mt32_lcd_pix), .mt32_lcd_update(mt32_lcd_update)
+);
+wire signed [16:0] mt32_l = mt32_use ? {mt32_i2s_l[15], mt32_i2s_l} : 17'sd0;
+wire signed [16:0] mt32_r = mt32_use ? {mt32_i2s_r[15], mt32_i2s_r} : 17'sd0;
+`else
+assign      USER_OUT = '1;
+assign      mt32_use = 1'b0;
+assign      mt32_midi_rx = 1'b1;
+wire signed [16:0] mt32_l = 17'sd0, mt32_r = 17'sd0;
+`endif
+
+// the mix: the ASC and the MT32-pi, summed and saturated
+wire signed [16:0] mix_l = $signed({asc_audio_l[15], asc_audio_l}) + mt32_l;
+wire signed [16:0] mix_r = $signed({asc_audio_r[15], asc_audio_r}) + mt32_r;
+assign mix_audio_l = (mix_l[16] != mix_l[15]) ? {mix_l[16], {15{~mix_l[16]}}} : mix_l[15:0];
+assign mix_audio_r = (mix_r[16] != mix_r[15]) ? {mix_r[16], {15{~mix_r[16]}}} : mix_r[15:0];
 
 ///////////////////////   VIDEO   ////////////////////////////////
 // The pixel clock is C16M: one pixel every other clk_sys.  The syncs are
@@ -997,9 +1067,26 @@ video_freak video_freak
 
 assign VGA_HS = hsync_n;
 assign VGA_VS = vsync_n;
-assign VGA_R  = pwr_off ? 8'd0 : rgb[23:16];                // off: the screen dark (the IIcx's soft power)
-assign VGA_G  = pwr_off ? 8'd0 : rgb[15:8];
-assign VGA_B  = pwr_off ? 8'd0 : rgb[7:0];
+wire [23:0] rgb_pwr = pwr_off ? 24'd0 : rgb;               // off: the screen dark (the IIcx's soft power)
+wire [23:0] rgb_out;
+`ifndef SE30_NO_MT32PI
+`ifndef SE30_NO_MT32LCD
+// the MT32-pi's LCD over the picture (plan 15.6; rtl/mt32_lcd_overlay.v)
+mt32_lcd_overlay mt32_lcd_overlay
+(
+	.clk(CLK_VIDEO), .mode(status[29:28]),
+	.lcd_en(mt32_lcd_en), .lcd_pix(mt32_lcd_pix), .lcd_update(mt32_lcd_update),
+	.rgb_in(rgb_pwr), .rgb_out(rgb_out)
+);
+`define SE30_LCD_ON
+`endif
+`endif
+`ifndef SE30_LCD_ON
+assign rgb_out = rgb_pwr;
+`endif
+assign VGA_R  = rgb_out[23:16];
+assign VGA_G  = rgb_out[15:8];
+assign VGA_B  = rgb_out[7:0];
 
 ///////////////////////   PROBES   ///////////////////////////////
 // The IIcx card's instrument (plan 14.3 step 6): one JTAG probe, PCRD,

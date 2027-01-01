@@ -12,6 +12,8 @@ set_global_assignment -name VERILOG_FILE rtl/se30_scsi.v
 set_global_assignment -name VERILOG_FILE rtl/scsi.v
 set_global_assignment -name VERILOG_FILE rtl/se30_scc.v
 set_global_assignment -name VERILOG_FILE rtl/se30_scc_chan.v
+set_global_assignment -name VERILOG_FILE rtl/midi_iface.v
+set_global_assignment -name VERILOG_FILE rtl/mt32_lcd_overlay.v
 set_global_assignment -name VERILOG_FILE rtl/se30_via.v
 set_global_assignment -name VERILOG_FILE rtl/se30_swim.v
 set_global_assignment -name VERILOG_FILE rtl/se30_fdhd.v
