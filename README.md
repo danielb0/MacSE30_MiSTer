@@ -1,9 +1,9 @@
-# Macintosh SE/30, IIcx and IIci for the [MiSTer Board](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
+# Macintosh SE/30, IIcx, IIci and IIsi for the [MiSTer Board](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
 
-Emulation cores for the **Apple Macintosh SE/30**, the **Macintosh IIcx** and the **Macintosh IIci**
-running on MiSTer FPGA. The IIcx is the SE/30's machine in a desktop case, with NuBus slots in
-place of the built-in screen; the IIci is the 25 MHz 68030 Macintosh with built-in video. All
-three cores are built from this one source tree.
+Emulation cores for the **Apple Macintosh SE/30**, the **Macintosh IIcx**, the **Macintosh IIci** and the
+**Macintosh IIsi** running on MiSTer FPGA. The IIcx is the SE/30's machine in a desktop case, with NuBus slots in
+place of the built-in screen; the IIci is the 25 MHz 68030 Macintosh with built-in video, and the
+IIsi its 20 MHz relative. All four cores are built from this one source tree.
 
 The cores are built from Apple's documentation (the *Guide to the Macintosh Family Hardware*,
 Apple's schematics and chip specifications, and the chips' manuals), with MAME and WinUAE used
@@ -19,19 +19,20 @@ See [Lineage and thanks](#lineage-and-thanks) for the people whose work this bui
 ### Working
 
 - Boots **System 6.0.5, 6.0.8, 7.1 and 7.5.5** from floppy or SCSI, in 24-bit or 32-bit mode
-  (the IIci is tested with 7.1, 7.5.5 and 7.6.1);
+  (the IIci is tested with 7.1, 7.5.5 and 7.6.1, the IIsi with 6.0.8 and 7.5.5);
   the SE/30 and IIcx stop at 7.5.5: 7.6 needs a 32-bit clean ROM, and theirs are not
 - Runs **A/UX 3.1**, Apple's Unix, with its X11 clients (see [A/UX](#aux))
-- Runs **NetBSD 11.1** (mac68k) with its SBC kernels (see [NetBSD](#netbsd))
+- Runs **NetBSD 11.1** (mac68k) with its SBC kernels on the SE/30, IIcx and IIci (see [NetBSD](#netbsd))
 - **68030 CPU with PMMU and caches**, timed to match a real machine: 15.67 MHz on the SE/30 and
-  IIcx; 25 MHz on the IIci, with burst fills
-- **68882 FPU**
-- **Memory:** 8, 16, 32 or 64 MB on the SE/30 and IIcx; 4, 8, 16 or 32 MB on the IIci (see
+  IIcx; 25 MHz on the IIci and 20 MHz on the IIsi, with burst fills
+- **68882 FPU** (an option on the IIsi)
+- **Memory:** 8, 16, 32 or 64 MB on the SE/30 and IIcx; 4, 8, 16 or 32 MB on the IIci; 2, 5 or 17 MB
+  on the IIsi (see
   [Memory and 32-bit mode](#memory-and-32-bit-mode))
 - **Display:**
   - SE/30: the built-in 512×342 black-and-white screen
   - IIcx: Apple's Macintosh II Video Card, 640×480 in black and white, or 4, 16 or 256 colours or greys
-  - IIci: the built-in video, on the 640×480 colour monitor or the 12-inch RGB monitor (512×384),
+  - IIci and IIsi: the built-in video, on the 640×480 colour monitor or the 12-inch RGB monitor (512×384),
     1 to 8 bits per pixel, or Apple's **Portrait Display** (640×870, 1 to 4 bits grey)
 - **IIci RAM cache card** (32 or 128 KB) or none
 - **Sound** (Apple Sound Chip)
@@ -43,7 +44,7 @@ See [Lineage and thanks](#lineage-and-thanks) for the people whose work this bui
 - **PRAM:** saved to an image file, loaded at core start, and wipeable from the OSD
 - **The programmer's switch:** the OSD's **Interrupt (NMI / MacsBug)** is the interrupt button;
   with MacsBug installed it enters MacsBug at any time
-- **Soft power** on the IIcx and IIci: Shut Down turns the Mac off
+- **Soft power** on the IIcx, IIci and IIsi: Shut Down turns the Mac off
 - **MIDI:** the modem port as an Apple MIDI interface, to a USB MIDI device or an **MT32-pi**,
   whose display can be shown over the Mac's picture (see [MIDI](#midi))
 
@@ -55,20 +56,21 @@ See [Lineage and thanks](#lineage-and-thanks) for the people whose work this bui
 - External floppy drive
 - Expansion cards (the SE/30's PDS slot; the IIcx's slots beyond the video card; the IIci's
   NuBus slots are empty)
-- On the IIcx and IIci: the composite / S-Video (YC) output and ALSA audio, left out to make
+- The IIsi's sound input
+- On the IIcx, IIci and IIsi: the composite / S-Video (YC) output and ALSA audio, left out to make
   room in the FPGA
 
 ## Usage
 
 1. Copy the newest core from [releases](releases) to the `_Computer` folder of your MiSTer SD
-   card: `MacSE30_<date>.rbf`, `MacIIcx_<date>.rbf` or `MacIIci_<date>.rbf` (any folder works;
+   card: `MacSE30_<date>.rbf`, `MacIIcx_<date>.rbf`, `MacIIci_<date>.rbf` or `MacIIsi_<date>.rbf` (any folder works;
    update_all puts them in `_Computer` and fetches each new version).
-2. The ROMs (see [ROMs](#roms)) go in the core's games folder: `games/MACSE30`, `games/MACIICX`
-   or `games/MACIICI`.
+2. The ROMs (see [ROMs](#roms)) go in the core's games folder: `games/MACSE30`, `games/MACIICX`,
+   `games/MACIICI` or `games/MACIISI`.
 3. Place a bootable SCSI hard-disk image (`.vhd` / `.img`) or floppy image in the same folder.
 
 Open the on-screen display with **F12**. The main page mounts the disks and sets the machine
-(Memory and, by core, Model, Speed and Cache card); **Audio & Video** holds the picture's
+(Memory and, by core, Model, Speed, Cache card and FPU); **Audio & Video** holds the picture's
 settings and **Advanced** the PRAM, Mouse speed and Power switch. Settings the Mac reads at
 startup take effect with **Apply and reset**; until then the OSD shows **Changes pending**.
 
@@ -92,7 +94,7 @@ folder:
 | `boot2.rom` | the 4352-byte Egret firmware (344S0100, or the later 341S0851); without it the Mac does not start | IIsi |
 | `boot3.rom` | the 4 KB declaration ROM of the Macintosh II Video Card (342-0008-A) | IIcx |
 
-The IIci's `boot0.rom` is a different ROM from the SE/30's: keep each in its own core's folder.
+The IIci's and IIsi's `boot0.rom` are different ROMs from the SE/30's and from each other: keep each in its own core's folder.
 
 ## Floppy disks
 
@@ -138,11 +140,13 @@ module can hold; if MiSTer has not detected the module's size, only the smaller 
   module. The IIci ROM is 32-bit clean: turn 32-Bit Addressing on in the Memory control panel
   to use more than 8 MB. The IIci's memory setting has moved: a core set before this release
   starts at 4 MB once.
+- **IIsi:** 1 MB on the board plus the SIMMs, as on the real machine: 2 or 5 MB on any module,
+  17 MB on a 64 MB or larger module. The IIsi ROM is 32-bit clean, as the IIci's.
 
 ## A/UX
 
-A/UX 3.1 runs on all three cores: the Finder, CommandShell, the Unix tools and `cc`, and the X11
-clients under MacX (in colour on the IIcx). It boots from a hard-disk image with A/UX
+A/UX 3.1 runs on all four cores: the Finder, CommandShell, the Unix tools and `cc`, and the X11
+clients under MacX (in colour on all but the SE/30). It boots from a hard-disk image with A/UX
 already installed, mounted as SCSI-0 or SCSI-1 (SCSI-1 alone checked on the board, 2026-10-24);
 A/UX Startup on the image's Mac OS partition starts the kernel. Installing A/UX on the core
 has not been tried.
@@ -165,7 +169,7 @@ has not been tried.
 
 ## NetBSD
 
-NetBSD 11.1 (mac68k) installs and boots multi-user on all three cores. Use the **SBC** kernels
+NetBSD 11.1 (mac68k) installs and boots multi-user on the SE/30, IIcx and IIci. Use the **SBC** kernels
 (`INSTALLSBC` to install, `GENERICSBC` to run). The default `GENERIC` and `INSTALL`
 kernels use the `ncrscsi` driver, which hangs at "waiting for devices: scsibus0 sd0" on
 these machines. This is a NetBSD bug, not the core's: in `sys/arch/mac68k/dev/ncr5380.c`,
@@ -188,7 +192,7 @@ where the IIci's frame buffer is, so a real IIci does the same. A kernel with th
 
 ## PRAM
 
-Copy the blank `MacSE30.nvr`, `MacIIcx.nvr` or `MacIIci.nvr` from [releases](releases) to the
+Copy the blank `MacSE30.nvr`, `MacIIcx.nvr`, `MacIIci.nvr` or `MacIIsi.nvr` from [releases](releases) to the
 core's games folder and mount it with `Mount PRAM` (on the **Advanced** page) to keep the Mac's
 settings; this is recommended for every use of the core. Without it the settings last only until
 the core is reloaded, as with a flat battery. It is loaded at core start, and changes are saved automatically. `Mount PRAM`
