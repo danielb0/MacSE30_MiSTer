@@ -581,7 +581,19 @@ wire  [7:0] vid_r, vid_g, vid_b;
 
 se30_mouse_speed mouse_speed (.clk(clk_sys), .speed(status[7:6]), .ps2_in(ps2_mouse), .ps2_out(ps2_mouse_s));
 
-iici_machine #(.IISI(IISI)) machine
+// A debug build's room (2027-01-02, the Cubase hang; MacIIciDbg.qsf): IICI_NO_CDROM leaves out the
+// CD-ROM at SCSI ID 3, IICI_NO_XCACHE the cache card (the OSD's Cache card then does nothing).
+`ifdef IICI_NO_CDROM
+localparam CDROM_EN = 0;
+`else
+localparam CDROM_EN = 1;
+`endif
+`ifdef IICI_NO_XCACHE
+localparam XCACHE_EN = 0;
+`else
+localparam XCACHE_EN = 1;
+`endif
+iici_machine #(.IISI(IISI), .CDROM_EN(CDROM_EN), .XCACHE_EN(XCACHE_EN)) machine
 (
 	.clk(clk_sys), .clk_k(clk_k), .clk_vid(clk_vid), .portrait(portrait), .rgb12(rgb12), .phi1(phi1), .phi2(phi2),
 	.reset_n(machine_reset_n), .bank_a(bank_a), .bank_b(bank_b), .cache_card(cache_card),

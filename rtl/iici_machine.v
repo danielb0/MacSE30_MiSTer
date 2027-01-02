@@ -45,6 +45,7 @@ module iici_machine #(
   parameter FPU_UCODE = "rtl/fpu/ucode/",
   parameter CDROM_EN  = 1,
   parameter IISI      = 0,                   // 1: the Macintosh IIsi
+  parameter XCACHE_EN = 1,                   // 0: no cache card built (a debug build's room; MacIIci.sv IICI_NO_XCACHE)
   parameter ROM_AW    = 17                   // 512 KB
 ) (
   input         clk,
@@ -192,7 +193,7 @@ module iici_machine #(
   wire  [2:0] cpu_fc, ipl_n;
   wire  [1:0] cpu_siz, dsack_n;
 
-  tg68k #(.KCLK(1), .BURST(1), .XCACHE(IISI ? 0 : 1)) cpu (
+  tg68k #(.KCLK(1), .BURST(1), .XCACHE(IISI ? 0 : XCACHE_EN)) cpu (
     .clk(clk), .clk_k(clk_k), .phi1(phi1), .phi2(phi2), .reset_n(cpu_reset_n),
     .ecs(ecs), .cpu_addr(cpu_addr), .cpu_as_n(cpu_as_n), .cpu_ds_n(cpu_ds_n), .cpu_rw_n(cpu_rw_n),
     .cpu_fc(cpu_fc), .cpu_siz(cpu_siz), .cpu_dout(cpu_dout), .cpu_din(cpu_din),

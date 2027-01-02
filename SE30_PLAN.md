@@ -31611,6 +31611,110 @@ midi1 left its outputs open, so synthesis removed it.
   $B1xxxxxx is an empty NuBus slot (the bus error is right); the low 24 bits are a RAM address
   - a 24-bit-dirty pointer, so Cubase 2.5 very probably is not 32-bit clean. To test: 32-bit
   addressing off; if the crashes stop, it is Cubase's, not the core's.
+  **Daniel 2027-01-01: no crash seen in 24-bit mode so far** (not 100 % sure, but consistent
+  with a 24-bit-dirty Cubase). For the page after the release: Cubase 2.5 works in 24-bit mode;
+  in 32-bit mode occasional bus errors (cause open; see below).
+  **Revised 2027-01-02.** Cubase 2.5's SIZE resource declares it 32-bit compatible ($58E0,
+  is32BitCompatible set; Cubase Lite 1.0.2 the same). In the crash A3 = $B1E02F0C has the same
+  top byte and A0 = A3 + D0 ($0008A874): one dirty base pointer. Daniel's set-up was mixed: MIDI
+  Manager 2.0.2 with the Apple MIDI Driver 2.0.1 (from the Cubase folder). The 2.0.1 DRVR shows
+  no 24-bit habits (no $00FFFFFF masks, no BSET/BCLR on pointers, HLock/HUnlock by trap; the same
+  traps as 2.0.2, which is 786 bytes longer). Now the matched 2.0.2 pair (MacPack
+  Utilities:System:MIDI Management Tools 2.0.2): Cubase on the IIsi in 32-bit mode runs OK so
+  far; a longer test to come. At the next crash: MacsBug WH <pc>, SC, IP, DM on the base pointer.
+  **2027-01-03: about 30 minutes of recording and editing on the IIci, no crash** (the
+  matched 2.0.2 pair, but in 24-BIT mode; 32-bit next).
+  **2027-01-03, 32-bit on the IIci: the whole machine HUNG** - the pointer frozen, the OSD's NMI
+  not taken (the ROM's debugger prompt did not appear either), the OSD itself fine. Daniel saw
+  one hang before, early on, on the SE/30 (mode not known). No pointer and no NMI = the CPU takes
+  no interrupt: halted (a double bus fault - authentic on a real 68030, e.g. a dirty stack
+  pointer) or a bus cycle that never ends (ours: the bus-error timer should end it). Next: a probe
+  build (PSTA halted / DSACK / FC, PLAS, PIFA, PKRN) to tell which when it hangs again.
+  **2027-01-02 12:07, 32-bit, first launch after a restart (the song double-clicked in the Finder):
+  a bus error at $00B658AE** reading $FF157E00 (A4), the PC in a FREE 10.9 MB block of the Process
+  Manager heap, holding the ROM's RAM-test pattern ($DB6DB6DB...: memory unused since start-up; the
+  bytes just below are old data). The application heap checked OK (hc). The return address on the
+  stack, $00D70932, is in DRVR 26 ".Mros" (Steinberg's MIDI engine, in Cubase's heap) at
+  APPLEMA+$012C; its exit at +$0134 pops an address and JMPs (A0) - the jump into free memory came
+  from there. $000786C0 = a small fixed system-heap block (tag N, $E2 bytes). So far a software
+  stale pointer; the core did what the code said. Debug build MacIIciDbg (IICI_NO_CDROM,
+  IICI_NO_XCACHE, USE_DBG_PROBES, IICI_BUS_TRACE, IICI_CPU_PROBES) for the next hang.
+  MROS READ (2027-01-02; DRVR 26 from "Cubase Resources" on the MacPack disk, 48,224 bytes, its
+  offset $2BE2 = MacsBug's $00D70932 byte for byte): the stack is LIVE, not stale. The chain:
+  the timer callback $2B56 -> BSR $33F6 (return $D70932) -> BSR $7688 (return $D71156, the
+  scheduler) -> BSR $77A8 (return $D75410) -> BEQ $7AB8 -> MOVEM.L d1-d7/a0-a4/a6,-(a7) at
+  $7B18/$7B66: the 13 longs at SP $EAFCC2..$EAFCF2 are that frame, and D2-D7, A2, A3, A6 at the
+  crash equal it. A1 = $D71646 = MROS $38F6, A0 = $EB8320 = the client record from its table at
+  $38F2: $7B7A's client loop had run and returned. So SP sat exactly on MROS's frame with nothing
+  below it - no MROS instruction can jump to $B658AE from there (its calls push a return address).
+  The frame of whatever ran on top had already been popped: the shape of an interrupt that RETURNED
+  to a wrong PC (an RTE with a bad frame PC), or a handler that popped its frame and jumped. A4
+  ($FF157E00, the frame's $78) was changed by that code and not restored. Whose: not known - an
+  interrupt handler (software) or our RTE / interrupt stacking (core; cf. the PoP odd-stack RTE).
+  The bus trace (PTRC kind 3, a bus error) will show the cycles before the jump.
+  THE FEW SECONDS (Daniel: the Mac hung a few seconds before MacsBug came up): the wild code is a
+  loop, $B6586A-$B658B2 of the old data - SUBA.L (A6),A4 (A6 = the application zone, so A4 steps
+  by the zone header's first long: that is where $FF157E00 came from, not an interrupt handler),
+  AND.L D5,([$B6,A6,A7.W*8]), ADDQ.B #6,(A4)+, CMPA.W (A3)+,A3, BLT back - writing bytes all
+  over the address space until A4 met a space that bus-errors. The stack argument stands (the
+  loop does not move A7); the A4 clue does not.
+  A CORE DEVIATION FOUND ON THE WAY (the IIci, MDU S 6.1.2 sheet 19): "The second counter simply
+  counts 654 us of Address Strobe asserted regardless of the address. It also asserts Bus ERRor on
+  timeout." iici_mdu.v applies berr2 only to slot space (d_slot excludes FC = 7), so a CPU-space
+  cycle nobody answers - a CpID 2-7 coprocessor instruction (the kernel tries the initiating access,
+  UM 10.5.2.8), a BKPT acknowledge - never ends: the CPU waits on the bus, takes no interrupt, no
+  NMI. Wild code hits such F-line words easily. A real IIci bus-errors after 654 us and the
+  68030 takes the F-line: MacsBug would come up instead of the hang with no NMI. Fix: berr2 for
+  FC = 7 too. (The SE/30's UI6 ignores FC = 7 by plan 2.11.4 - check its source before changing.)
+  DECIDED (Daniel 2027-01-02): fixed BEFORE THE MIDI RELEASE, after the debug build has shown
+  whether it is the hangs' reason - with the fix MacsBug comes up, and debugging is easier.
+  THE BUS TRACE CAUGHT THE START (2027-01-02 13:1x, MacIIciDbg_dbg1 61077e9e, PCFG 1 = data cache
+  off, armed 'any at $00000010' after Cubase had loaded; trace kept in C:/temp/Mac/
+  cubase_trace1_20270102.txt): the trigger was not an exception but a WRITE to $00000010 - a ROM
+  QuickDraw blit loop ($4082C870-$4082CDF4; move.l (a4)+,(a5)+ / move.l (a4)+,d0; and.l d4,d0;
+  move.l d0,(a5)+) writing sequential longs to $00000000, $4, $8 ... $88+ from a source at
+  $D062D0: a CopyBits into a destination whose base address is 0 (NIL), over the exception vector
+  table. Before it: MROS's timer chain (fetches at its exit, base $DBDD44 this session), code at
+  $6F1xx-$6F3xx and $174xxx-$175xxx (callers, to be named with wh). With the vectors trashed, every
+  later exception or trap goes wild: the VARIETY of crashes. The data column is unreliable
+  (stack reads show the previous session's values), the addresses are not. The crash that followed
+  (13:12): 'Bus Error at 408099B8 _DeQueue+$62 reading word from $0005975C' - plain RAM, and no
+  external bus error was recorded (PBE0 still the boot probe $FF164EB1): consistent with broken
+  vectors. Reading so far: SOFTWARE drawing through a NIL base address (a failed or purged
+  offscreen), which a real IIci would do the same; the core executed it faithfully.
+  CHECKED: the loop is QuickDraw's blit in the IIci ROM ($4082CDC4 masked first long, $4082CDD2
+  the unrolled MOVE.L (A4)+,(A5)+, the row step ADDA.W A3,A5), so A5 = 0 = the destination. BUT
+  MacsBug's dm 0 40 afterwards shows a sane table ($8 = $00F98D1A MacsBug, $28 = $0015F70A a patch,
+  $30-$3C ROM $40802704): so either the values were restored, or what was written equalled them -
+  not proven that the vectors were trashed (the data column cannot say). The callers: $6F1A0 is in
+  a $3C890-byte nonrelocatable system-heap block at $35D68; $174954 in a locked resource at
+  $174628 (master pointer $C6700). Next: whose blit (the source at $D062D0), and whether the
+  destination 0 is the software's or a wrong load (the data cache was off: PCFG 1).
+  THE SOURCE (wh d062d0): Cubase's own CODE 12 ('CODE 000C 102A' +$C4, locked, purgeable), and
+  CODE 12 on the disk is ENCRYPTED (26,644 bytes of noise - the copy protection decrypts it in
+  memory). So the 'blit' is Cubase copying a table out of its own code over the vector table with
+  CopyBits, and the vectors were sane again afterwards: the shape of copy-protection code
+  installing its own exception handlers (trace / illegal / bus error, the usual decryption and
+  anti-debugger tricks) and restoring them. Protection code of the time was often neither 32-bit
+  clean nor cache-safe. Reading now: the 32-bit failures are most likely Cubase 2.5's protection
+  (authentic), not the core - but unproven. The cross-check that decides it: MAME's IIci in
+  32-bit mode with the same Cubase.
+  MAME (2027-01-02, 0.289 maciici, -ramsize 16M, a CHD of Daniel's own disk
+  C:/temp/Mac/Backup - 2.1.2027/Work_755_1GB.vhd = mame/cubase755.chd, 32-bit on): Cubase ran
+  normally and "stubbornly refused to crash" through repeated song loads, playing and editing -
+  but with NO MIDI interface (MAME gives none), so MROS had no MIDI traffic, and MAME's timing is
+  not a 68030's. Next to separate: the board in 32-bit with the OSD's UART mode NOT MIDI (no
+  interface clock, no traffic) - if it still crashes, the core is the suspect; if not, MIDI
+  (MROS under real MIDI interrupts, or our SCC/interface) is involved.
+  BOARD, 32-bit, UART mode not MIDI (2027-01-02 13:33, PCFG 1): CRASHED - MIDI is not the trigger;
+  MAME clean under the same conditions (no MIDI, 16 MB, the same disk) makes the core the main
+  suspect. 16 MB on the IIci core = bank A only (four 4 MB SIMMs): no second bank. The crash: 'Bus
+  Error at $29E8C scod -16463+$3688 (the Process Manager; its globals say 'TWIT') reading long
+  $00F20576' = MOVEA.L -$442(A5),A3 with A5 $F209B8, its own globals; no bus error on the bus
+  (PBE0 unchanged); dm f20576 reads $00EBD7D4 fine afterwards. The same for 13:12's _DeQueue
+  $0005975C. A TRANSIENT bus error on mapped RAM that no device raised = the PMMU (our ATC or
+  walk) the suspect. Staged, NOT built (Daniel: not yet): PMMF (tg68k.v dbg_mmuf: the last PMMU
+  fault's MMUSR, FC, logical address, a count) and trace kind 3 also firing on a PMMU fault.
 - The IIcx has no block memory left; every other machine has room. The
   switch drops the overlay where a later feature needs the block.
 
